@@ -419,12 +419,13 @@ void drawCameraFrame(const camera_fb_t *frame) {
     }
   }
 
-  display.fillScreen(TFT_BLACK);
-  display.pushImageDMA(0, 0, kDisplayWidth, kDisplayHeight, displayBuffer);
+  display.startWrite();
+  display.pushImage(0, 0, kDisplayWidth, kDisplayHeight, displayBuffer);
   display.setTextDatum(TL_DATUM);
   display.setTextColor(TFT_WHITE, TFT_BLACK);
   display.setTextSize(1);
   display.drawString(recorder.isOpen() ? "REC" : "LIVE", 6, 6);
+  display.endWrite();
 }
 
 void processFrame() {
@@ -509,7 +510,6 @@ void setup() {
 
   display.init();
   display.initDMA();
-  display.startWrite();
   display.setColorDepth(16);
   display.fillScreen(TFT_BLACK);
   boardIo.setBacklight(0);
