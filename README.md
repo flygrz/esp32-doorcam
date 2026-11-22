@@ -20,6 +20,16 @@ Elecrow hardware:
 - can record optional 16 kHz mono PCM audio as a WAV sidecar;
 - can upload finalized files to a Raspberry Pi TCP receiver.
 
+Motion sensitivity is loaded from `/doorcam/config.txt` on the SD card. The
+file is created automatically at first boot:
+
+```ini
+motion_sensitivity=70
+```
+
+Higher values require a larger luminance change and therefore make detection
+less sensitive. Valid values are `1` to `255`; reboot after editing the file.
+
 The remaining camera-selection, remuxing, provisioning, and hardening work is
 tracked in [the implementation plan](docs/PLAN.md).
 

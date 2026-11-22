@@ -20,7 +20,7 @@
 #define DOORCAM_MOTION_TIMEOUT_MS (30UL * 1000UL)
 #endif
 #ifndef DOORCAM_MOTION_SENSITIVITY
-#define DOORCAM_MOTION_SENSITIVITY 35
+#define DOORCAM_MOTION_SENSITIVITY 70
 #endif
 #ifndef DOORCAM_AUDIO_ENABLED
 #define DOORCAM_AUDIO_ENABLED 0
@@ -91,6 +91,7 @@ uint8_t *jpegBuffer = nullptr;
 uint8_t changedRun = 0;
 uint16_t lastChangedPixels = 0;
 uint16_t manualOffScore = 0;
+int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
@@ -175,6 +176,100 @@ bool initializeSd() {
   }
   Serial.printf("SD card ready: %llu MiB\n", SD.totalBytes() / (1024ULL * 1024ULL));
   return true;
+}
+
+void loadSdConfiguration() {
+  constexpr char configPath[] = "/doorcam/config.txt";
+  bool createDefault = !SD.exists(configPath);
+  if (!createDefault) {
+    File existing = SD.open(configPath, FILE_READ);
+    createDefault = !existing || existing.size() == 0;
+    existing.close();
+  }
+  if (createDefault) {
+    SD.remove(configPath);
+    File config = SD.open(configPath, FILE_WRITE);
+    if (!config) {
+      Serial.println("WARN: could not create /doorcam/config.txt");
+      return;
+    }
+    config.printf("# Higher values require stronger motion.\n");
+    config.printf("motion_sensitivity=%d\n", motionSensitivity);
+    config.flush();
+    config.close();
+    Serial.println("Created /doorcam/config.txt with default motion sensitivity");
+  }
+
+  File config = SD.open(configPath, FILE_READ);
+  if (!config) {
+    Serial.println("WARN: could not read /doorcam/config.txt; using compiled default");
+    return;
+  }
+
+  char contents[1024];
+  const size_t bytes = config.readBytes(
+      contents, min(sizeof(contents) - 1, static_cast<size_t>(config.size())));
+  contents[bytes] = '\0';
+  config.close();
+  Serial.printf("Read /doorcam/config.txt (%u bytes)\n",
+                static_cast<unsigned int>(bytes));
+
+  bool found = false;
+  char *line = contents;
+  while (line < contents + bytes) {
+    char *end = strpbrk(line, "\r\n");
+    if (end != nullptr) {
+      *end = '\0';
+    }
+    while (*line == ' ' || *line == '\t') {
+      ++line;
+    }
+    if (*line != '\0' && *line != '#') {
+      char *separator = strchr(line, '=');
+      if (separator != nullptr) {
+        *separator = '\0';
+        char *keyEnd = separator;
+        while (keyEnd > line &&
+               (keyEnd[-1] == ' ' || keyEnd[-1] == '\t')) {
+          *--keyEnd = '\0';
+        }
+        char *value = separator + 1;
+        while (*value == ' ' || *value == '\t') {
+          ++value;
+        }
+        char *valueEnd = value + strlen(value);
+        while (valueEnd > value &&
+               (valueEnd[-1] == ' ' || valueEnd[-1] == '\t')) {
+          *--valueEnd = '\0';
+        }
+
+        if (strcmp(line, "motion_sensitivity") == 0) {
+          char *parseEnd = nullptr;
+          const long parsed = strtol(value, &parseEnd, 10);
+          if (parseEnd == value || *parseEnd != '\0' ||
+              parsed < 1 || parsed > 255) {
+            Serial.printf("WARN: invalid motion_sensitivity '%s'; using %d\n",
+                          value, motionSensitivity);
+          } else {
+            motionSensitivity = static_cast<int>(parsed);
+            found = true;
+          }
+        }
+      }
+    }
+
+    if (end == nullptr) {
+      break;
+    }
+    line = end + 1;
+    while (line < contents + bytes &&
+           (*line == '\r' || *line == '\n')) {
+      ++line;
+    }
+  }
+
+  Serial.printf("Motion sensitivity%s: %d (higher is less sensitive)\n",
+                found ? "" : " default", motionSensitivity);
 }
 
 void ensureNextEventNumber() {
@@ -328,7 +423,7 @@ bool detectMotion(const camera_fb_t *frame) {
   for (int i = 0; i < kMotionPixels; ++i) {
     const int difference = abs(static_cast<int>(motionLuminance[i]) -
                                static_cast<int>(motionBackground[i]));
-    if (difference >= DOORCAM_MOTION_SENSITIVITY) {
+    if (difference >= motionSensitivity) {
       ++changedPixels;
     }
     motionBackground[i] =
@@ -525,6 +620,9 @@ void setup() {
   boardIo.setBacklight(0);
 
   sdReady = initializeSd();
+  if (sdReady) {
+    loadSdConfiguration();
+  }
   audioReady = initializeAudio();
   displayBuffer = static_cast<uint16_t *>(
       heap_caps_malloc(kDisplayWidth * kDisplayHeight * sizeof(uint16_t),
