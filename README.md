@@ -25,10 +25,17 @@ file is created automatically at first boot:
 
 ```ini
 motion_sensitivity=70
+motion_timeout_ms=30000
+global_light_rejection_percent=70
 ```
 
 Higher values require a larger luminance change and therefore make detection
 less sensitive. Valid values are `1` to `255`; reboot after editing the file.
+`motion_timeout_ms` controls the no-motion delay before recording and display
+stop. Valid values are `1000` to `300000` milliseconds.
+`global_light_rejection_percent` ignores a same-direction brightness change
+when at least this percentage of the frame changes together. Valid values are
+`50` to `100`; lower values reject lighting changes more aggressively.
 
 The remaining camera-selection, remuxing, provisioning, and hardening work is
 tracked in [the implementation plan](docs/PLAN.md).

@@ -22,6 +22,9 @@
 #ifndef DOORCAM_MOTION_SENSITIVITY
 #define DOORCAM_MOTION_SENSITIVITY 70
 #endif
+#ifndef DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT
+#define DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT 70
+#endif
 #ifndef DOORCAM_AUDIO_ENABLED
 #define DOORCAM_AUDIO_ENABLED 0
 #endif
@@ -69,7 +72,6 @@ constexpr int kMotionPixels = kMotionWidth * kMotionHeight;
 constexpr int kWarmupFrames = 15;
 constexpr int kMotionDebounceFrames = 3;
 constexpr int kMinChangedPixels = kMotionPixels / 33;
-constexpr int kMaxChangedPixels = kMotionPixels / 2;
 constexpr uint8_t kDisplayBrightness = 100;
 
 MjpegAviWriter recorder;
@@ -92,6 +94,8 @@ uint8_t changedRun = 0;
 uint16_t lastChangedPixels = 0;
 uint16_t manualOffScore = 0;
 int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
+uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
+int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
@@ -195,6 +199,13 @@ void loadSdConfiguration() {
     }
     config.printf("# Higher values require stronger motion.\n");
     config.printf("motion_sensitivity=%d\n", motionSensitivity);
+    config.printf("# Time after the last motion before recording and display stop.\n");
+    config.printf("motion_timeout_ms=%lu\n",
+                 static_cast<unsigned long>(motionTimeoutMs));
+    config.printf(
+        "# Reject same-direction brightness changes covering this percentage of frame.\n");
+    config.printf("global_light_rejection_percent=%d\n",
+                 globalLightRejectionPercent);
     config.flush();
     config.close();
     Serial.println("Created /doorcam/config.txt with default motion sensitivity");
@@ -215,6 +226,8 @@ void loadSdConfiguration() {
                 static_cast<unsigned int>(bytes));
 
   bool found = false;
+  bool timeoutFound = false;
+  bool lightRejectionFound = false;
   char *line = contents;
   while (line < contents + bytes) {
     char *end = strpbrk(line, "\r\n");
@@ -254,6 +267,29 @@ void loadSdConfiguration() {
             motionSensitivity = static_cast<int>(parsed);
             found = true;
           }
+        } else if (strcmp(line, "motion_timeout_ms") == 0) {
+          char *parseEnd = nullptr;
+          const unsigned long parsed = strtoul(value, &parseEnd, 10);
+          if (parseEnd == value || *parseEnd != '\0' ||
+              parsed < 1000UL || parsed > 300000UL) {
+            Serial.printf("WARN: invalid motion_timeout_ms '%s'; using %lu\n",
+                          value, static_cast<unsigned long>(motionTimeoutMs));
+          } else {
+            motionTimeoutMs = static_cast<uint32_t>(parsed);
+            timeoutFound = true;
+          }
+        } else if (strcmp(line, "global_light_rejection_percent") == 0) {
+          char *parseEnd = nullptr;
+          const long parsed = strtol(value, &parseEnd, 10);
+          if (parseEnd == value || *parseEnd != '\0' ||
+              parsed < 50 || parsed > 100) {
+            Serial.printf(
+                "WARN: invalid global_light_rejection_percent '%s'; using %d\n",
+                value, globalLightRejectionPercent);
+          } else {
+            globalLightRejectionPercent = static_cast<int>(parsed);
+            lightRejectionFound = true;
+          }
         }
       }
     }
@@ -268,8 +304,41 @@ void loadSdConfiguration() {
     }
   }
 
+  if (!timeoutFound) {
+    File configUpdate = SD.open(configPath, FILE_APPEND);
+    if (configUpdate) {
+      configUpdate.printf(
+          "# Time after the last motion before recording and display stop.\n");
+      configUpdate.printf("motion_timeout_ms=%lu\n",
+                          static_cast<unsigned long>(motionTimeoutMs));
+      configUpdate.close();
+      Serial.println("Added motion_timeout_ms to /doorcam/config.txt");
+    } else {
+      Serial.println("WARN: could not add motion_timeout_ms to config file");
+    }
+    if (!lightRejectionFound) {
+      File configUpdate = SD.open(configPath, FILE_APPEND);
+      if (configUpdate) {
+        configUpdate.printf(
+            "# Reject same-direction brightness changes covering this percentage of frame.\n");
+        configUpdate.printf("global_light_rejection_percent=%d\n",
+                            globalLightRejectionPercent);
+        configUpdate.close();
+        Serial.println(
+            "Added global_light_rejection_percent to /doorcam/config.txt");
+      } else {
+        Serial.println(
+            "WARN: could not add global_light_rejection_percent to config file");
+      }
+    }
+  }
+
   Serial.printf("Motion sensitivity%s: %d (higher is less sensitive)\n",
                 found ? "" : " default", motionSensitivity);
+  Serial.printf("Motion timeout: %lu ms\n",
+                static_cast<unsigned long>(motionTimeoutMs));
+  Serial.printf("Global light rejection: %d%%\n",
+                globalLightRejectionPercent);
 }
 
 void ensureNextEventNumber() {
@@ -420,18 +489,35 @@ bool detectMotion(const camera_fb_t *frame) {
   }
 
   int changedPixels = 0;
+  int brighterPixels = 0;
+  int darkerPixels = 0;
   for (int i = 0; i < kMotionPixels; ++i) {
-    const int difference = abs(static_cast<int>(motionLuminance[i]) -
-                               static_cast<int>(motionBackground[i]));
+    const int signedDifference =
+        static_cast<int>(motionLuminance[i]) -
+        static_cast<int>(motionBackground[i]);
+    const int difference = abs(signedDifference);
     if (difference >= motionSensitivity) {
       ++changedPixels;
+      if (signedDifference > 0) {
+        ++brighterPixels;
+      } else {
+        ++darkerPixels;
+      }
     }
     motionBackground[i] =
         (motionBackground[i] * 31 + motionLuminance[i]) / 32;
   }
 
   lastChangedPixels = changedPixels;
-  return changedPixels >= kMinChangedPixels && changedPixels <= kMaxChangedPixels;
+  const int globalChangeLimit =
+      (kMotionPixels * globalLightRejectionPercent + 99) / 100;
+  if (brighterPixels >= globalChangeLimit ||
+      darkerPixels >= globalChangeLimit) {
+    Serial.printf("Ignored global light change: brighter=%d darker=%d\n",
+                  brighterPixels, darkerPixels);
+    return false;
+  }
+  return changedPixels >= kMinChangedPixels;
 }
 
 void startMotionEvent() {
@@ -584,11 +670,12 @@ void processFrame() {
   drawCameraFrame(frame);
   esp_camera_fb_return(frame);
 
-  if (motionActive && now - lastMotionAt >= DOORCAM_MOTION_TIMEOUT_MS) {
+  if (motionActive && now - lastMotionAt >= motionTimeoutMs) {
     stopMotionEvent();
   }
-  if (displayOn && !motionActive && now - lastDisplayActivityAt >= DOORCAM_MOTION_TIMEOUT_MS) {
-    setDisplay(false, "30 second inactivity timeout");
+  if (displayOn && !motionActive &&
+      now - lastDisplayActivityAt >= motionTimeoutMs) {
+    setDisplay(false, "inactivity timeout");
   }
 }
 
