@@ -27,6 +27,7 @@ file is created automatically at first boot:
 motion_sensitivity=70
 motion_timeout_ms=30000
 global_light_rejection_percent=70
+display_mode=crop
 ```
 
 Higher values require a larger luminance change and therefore make detection
@@ -36,6 +37,9 @@ stop. Valid values are `1000` to `300000` milliseconds.
 `global_light_rejection_percent` ignores a same-direction brightness change
 when at least this percentage of the frame changes together. Valid values are
 `50` to `100`; lower values reject lighting changes more aggressively.
+`display_mode` controls preview framing only: `crop` fills the portrait display
+without distortion by center-cropping the sides, while `fit` shows the full
+landscape image with black letterboxing.
 
 The remaining camera-selection, remuxing, provisioning, and hardening work is
 tracked in [the implementation plan](docs/PLAN.md).

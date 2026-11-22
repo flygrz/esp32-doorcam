@@ -97,6 +97,7 @@ uint16_t manualOffScore = 0;
 int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
 uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
 int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
+bool displayFitMode = false;
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
@@ -207,6 +208,8 @@ void loadSdConfiguration() {
         "# Reject same-direction brightness changes covering this percentage of frame.\n");
     config.printf("global_light_rejection_percent=%d\n",
                  globalLightRejectionPercent);
+    config.printf("# Preview framing: crop preserves aspect ratio; fit letterboxes.\n");
+    config.printf("display_mode=%s\n", displayFitMode ? "fit" : "crop");
     config.flush();
     config.close();
     Serial.println("Created /doorcam/config.txt with default motion sensitivity");
@@ -229,6 +232,7 @@ void loadSdConfiguration() {
   bool found = false;
   bool timeoutFound = false;
   bool lightRejectionFound = false;
+  bool displayModeFound = false;
   char *line = contents;
   while (line < contents + bytes) {
     char *end = strpbrk(line, "\r\n");
@@ -291,6 +295,17 @@ void loadSdConfiguration() {
             globalLightRejectionPercent = static_cast<int>(parsed);
             lightRejectionFound = true;
           }
+        } else if (strcmp(line, "display_mode") == 0) {
+          if (strcmp(value, "crop") == 0) {
+            displayFitMode = false;
+            displayModeFound = true;
+          } else if (strcmp(value, "fit") == 0) {
+            displayFitMode = true;
+            displayModeFound = true;
+          } else {
+            Serial.printf("WARN: invalid display_mode '%s'; using %s\n",
+                          value, displayFitMode ? "fit" : "crop");
+          }
         }
       }
     }
@@ -317,20 +332,33 @@ void loadSdConfiguration() {
     } else {
       Serial.println("WARN: could not add motion_timeout_ms to config file");
     }
-    if (!lightRejectionFound) {
-      File configUpdate = SD.open(configPath, FILE_APPEND);
-      if (configUpdate) {
-        configUpdate.printf(
-            "# Reject same-direction brightness changes covering this percentage of frame.\n");
-        configUpdate.printf("global_light_rejection_percent=%d\n",
-                            globalLightRejectionPercent);
-        configUpdate.close();
-        Serial.println(
-            "Added global_light_rejection_percent to /doorcam/config.txt");
-      } else {
-        Serial.println(
-            "WARN: could not add global_light_rejection_percent to config file");
-      }
+  }
+  if (!lightRejectionFound) {
+    File configUpdate = SD.open(configPath, FILE_APPEND);
+    if (configUpdate) {
+      configUpdate.printf(
+          "# Reject same-direction brightness changes covering this percentage of frame.\n");
+      configUpdate.printf("global_light_rejection_percent=%d\n",
+                          globalLightRejectionPercent);
+      configUpdate.close();
+      Serial.println(
+          "Added global_light_rejection_percent to /doorcam/config.txt");
+    } else {
+      Serial.println(
+          "WARN: could not add global_light_rejection_percent to config file");
+    }
+  }
+  if (!displayModeFound) {
+    File configUpdate = SD.open(configPath, FILE_APPEND);
+    if (configUpdate) {
+      configUpdate.printf(
+          "# Preview framing: crop preserves aspect ratio; fit letterboxes.\n");
+      configUpdate.printf("display_mode=%s\n",
+                          displayFitMode ? "fit" : "crop");
+      configUpdate.close();
+      Serial.println("Added display_mode to /doorcam/config.txt");
+    } else {
+      Serial.println("WARN: could not add display_mode to config file");
     }
   }
 
@@ -340,6 +368,7 @@ void loadSdConfiguration() {
                 static_cast<unsigned long>(motionTimeoutMs));
   Serial.printf("Global light rejection: %d%%\n",
                 globalLightRejectionPercent);
+  Serial.printf("Display mode: %s\n", displayFitMode ? "fit" : "crop");
 }
 
 void ensureNextEventNumber() {
@@ -594,12 +623,36 @@ void drawCameraFrame(const camera_fb_t *frame) {
   }
 
   const auto *source = reinterpret_cast<const uint16_t *>(frame->buf);
-  constexpr int xOffset = (kFrameWidth - kDisplayWidth) / 2;
-  for (int y = 0; y < kDisplayHeight; ++y) {
-    const int sourceY = y * kFrameHeight / kDisplayHeight;
-    for (int x = 0; x < kDisplayWidth; ++x) {
-      const uint16_t pixel = source[sourceY * kFrameWidth + xOffset + x];
-      displayBuffer[y * kDisplayWidth + x] = pixel;
+  if (displayFitMode) {
+    constexpr int fittedHeight =
+        kDisplayWidth * kFrameHeight / kFrameWidth;
+    constexpr int top = (kDisplayHeight - fittedHeight) / 2;
+    constexpr int bottom = top + fittedHeight;
+    for (int y = 0; y < kDisplayHeight; ++y) {
+      if (y < top || y >= bottom) {
+        for (int x = 0; x < kDisplayWidth; ++x) {
+          displayBuffer[y * kDisplayWidth + x] = 0;
+        }
+        continue;
+      }
+      const int sourceY = (y - top) * kFrameHeight / fittedHeight;
+      for (int x = 0; x < kDisplayWidth; ++x) {
+        const int sourceX = x * kFrameWidth / kDisplayWidth;
+        displayBuffer[y * kDisplayWidth + x] =
+            source[sourceY * kFrameWidth + sourceX];
+      }
+    }
+  } else {
+    constexpr int cropWidth =
+        kDisplayWidth * kFrameHeight / kDisplayHeight;
+    constexpr int xOffset = (kFrameWidth - cropWidth) / 2;
+    for (int y = 0; y < kDisplayHeight; ++y) {
+      const int sourceY = y * kFrameHeight / kDisplayHeight;
+      for (int x = 0; x < kDisplayWidth; ++x) {
+        const int sourceX = xOffset + x * cropWidth / kDisplayWidth;
+        displayBuffer[y * kDisplayWidth + x] =
+            source[sourceY * kFrameWidth + sourceX];
+      }
     }
   }
 
