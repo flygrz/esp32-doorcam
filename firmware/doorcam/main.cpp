@@ -62,8 +62,8 @@ constexpr int kSdMiso = 6;
 constexpr int kSdMosi = 8;
 constexpr int kSdCs = -1;
 
-constexpr int kFrameWidth = 400;
-constexpr int kFrameHeight = 296;
+constexpr int kFrameWidth = 1600;
+constexpr int kFrameHeight = 1200;
 constexpr int kDisplayWidth = 240;
 constexpr int kDisplayHeight = 284;
 constexpr int kMotionWidth = (kFrameWidth + 9) / 10;
@@ -82,6 +82,7 @@ bool displayOn = false;
 bool manualDisplayOverride = false;
 bool motionActive = false;
 bool cameraReady = false;
+bool frameSizeLogged = false;
 bool sdReady = false;
 bool motionBaselineReady = false;
 bool audioFileOpen = false;
@@ -125,9 +126,9 @@ camera_config_t cameraConfig = {
     .ledc_timer = LEDC_TIMER_0,
     .ledc_channel = LEDC_CHANNEL_0,
     .pixel_format = PIXFORMAT_RGB565,
-    .frame_size = FRAMESIZE_CIF,
+    .frame_size = FRAMESIZE_UXGA,
     .jpeg_quality = 12,
-    .fb_count = 2,
+    .fb_count = 1,
     .fb_location = CAMERA_FB_IN_PSRAM,
     .grab_mode = CAMERA_GRAB_LATEST,
 };
@@ -620,6 +621,12 @@ void processFrame() {
   if (frame == nullptr) {
     Serial.println("WARN: camera frame unavailable");
     return;
+  }
+  if (!frameSizeLogged) {
+    frameSizeLogged = true;
+    Serial.printf("Camera frame: %ux%u, %u bytes, format %u\n",
+                  frame->width, frame->height,
+                  static_cast<unsigned int>(frame->len), frame->format);
   }
 
   const bool rawMotion = detectMotion(frame);

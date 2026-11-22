@@ -11,7 +11,7 @@ The current firmware implements the first working doorcam milestone on the
 Elecrow hardware:
 
 - starts with the display backlight off;
-- captures frames from the GC2145;
+- captures GC2145 frames at native UXGA resolution (1600×1200);
 - detects motion and wakes the display;
 - records motion-active video as MJPEG AVI on the SD card;
 - turns the display off after 30 seconds without motion;
@@ -73,7 +73,7 @@ other ESP32-S3 camera board.
 |   `-- PLAN.md
 |-- firmware/
 |   `-- doorcam/
-|       |-- doorcam.ino
+|       |-- main.cpp
 |       |-- app_config.h.example
 |       `-- include/
 |-- .vscode/
