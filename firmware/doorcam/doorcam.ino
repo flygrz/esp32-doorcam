@@ -415,7 +415,7 @@ void drawCameraFrame(const camera_fb_t *frame) {
     const int sourceY = y * kFrameHeight / kDisplayHeight;
     for (int x = 0; x < kDisplayWidth; ++x) {
       const uint16_t pixel = source[sourceY * kFrameWidth + xOffset + x];
-      displayBuffer[y * kDisplayWidth + x] = (pixel << 8) | (pixel >> 8);
+      displayBuffer[y * kDisplayWidth + x] = pixel;
     }
   }
 
