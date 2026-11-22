@@ -7,10 +7,11 @@ Raspberry Pi for storage in a Samba share.
 
 ## Project status
 
-Planning and hardware bring-up only. The initial firmware target and workspace
-layout are scaffolded; camera, display, touch, recording, motion, and transfer
-features are implemented incrementally as described in [the implementation
-plan](docs/PLAN.md).
+Hardware bring-up is in progress. The current firmware is an Elecrow-specific
+display/touch smoke test: it powers the board through the AW9523, initializes
+the ST7789 display and CST816S touch controller, and draws a visible test
+screen. Camera, recording, motion, and transfer features are implemented
+incrementally as described in [the implementation plan](docs/PLAN.md).
 
 ## Target hardware
 
