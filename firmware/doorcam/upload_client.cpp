@@ -14,6 +14,9 @@ String *deviceId = nullptr;
 String *deviceToken = nullptr;
 bool uploadEnabled = false;
 uint32_t nextAttemptAt = 0;
+wl_status_t lastWifiStatus = WL_IDLE_STATUS;
+uint32_t lastUploadStatusAt = 0;
+uint8_t transferBuffer[2048];
 
 bool sendFile(const String &path) {
   File file = SD.open(path, FILE_READ);
@@ -23,7 +26,14 @@ bool sendFile(const String &path) {
   }
 
   NetworkClient client;
-  if (!client.connect(receiverHost->c_str(), receiverPort)) {
+  IPAddress receiverIp;
+  if (!receiverIp.fromString(*receiverHost)) {
+    Serial.printf("Upload: invalid receiver address %s\n",
+                  receiverHost->c_str());
+    file.close();
+    return false;
+  }
+  if (!client.connect(receiverIp, receiverPort)) {
     file.close();
     return false;
   }
@@ -32,11 +42,10 @@ bool sendFile(const String &path) {
   mbedtls_sha256_context sha256;
   mbedtls_sha256_init(&sha256);
   mbedtls_sha256_starts(&sha256, 0);
-  uint8_t hashBuffer[4096];
   while (file.available()) {
-    const size_t bytes = file.read(hashBuffer, sizeof(hashBuffer));
+    const size_t bytes = file.read(transferBuffer, sizeof(transferBuffer));
     if (bytes == 0 ||
-        mbedtls_sha256_update(&sha256, hashBuffer, bytes) != 0) {
+        mbedtls_sha256_update(&sha256, transferBuffer, bytes) != 0) {
       mbedtls_sha256_free(&sha256);
       file.close();
       client.stop();
@@ -56,10 +65,10 @@ bool sendFile(const String &path) {
                 deviceId->c_str(), path.substring(path.lastIndexOf('/') + 1).c_str(),
                 static_cast<unsigned long long>(file.size()), digestHex);
 
-  uint8_t buffer[4096];
   while (file.available()) {
-    const size_t bytes = file.read(buffer, sizeof(buffer));
-    if (bytes == 0 || client.write(buffer, bytes) != bytes) {
+    const size_t bytes = file.read(transferBuffer, sizeof(transferBuffer));
+    if (bytes == 0 ||
+        client.write(transferBuffer, bytes) != bytes) {
       client.stop();
       file.close();
       return false;
@@ -135,6 +144,20 @@ void uploadTask(void *) {
       continue;
     }
 
+    if (millis() - lastUploadStatusAt >= 15000) {
+      lastUploadStatusAt = millis();
+      const wl_status_t status = WiFi.status();
+      if (status != lastWifiStatus) {
+        Serial.printf("Wi-Fi status: %d\n", status);
+        lastWifiStatus = status;
+      }
+      if (status == WL_CONNECTED) {
+        Serial.printf("Wi-Fi connected: %s -> %s:%u\n",
+                      WiFi.localIP().toString().c_str(),
+                      receiverHost->c_str(), receiverPort);
+      }
+    }
+
     if (WiFi.status() != WL_CONNECTED) {
       WiFi.begin();
       nextAttemptAt = millis() + 15000;
@@ -154,6 +177,7 @@ void uploadTask(void *) {
         continue;
       }
       entry.close();
+      Serial.printf("Uploading completed event: %s\n", path.c_str());
       if (!uploadEventMarker(path)) {
         nextAttemptAt = millis() + 30000;
         break;
@@ -190,6 +214,6 @@ void startUploadClient(bool *isRecording, bool enabled, const char *ssid,
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
-  xTaskCreatePinnedToCore(uploadTask, "upload", 8192, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(uploadTask, "upload", 16384, nullptr, 1, nullptr, 1);
   Serial.printf("Upload client enabled for %s:%u\n", host, port);
 }
