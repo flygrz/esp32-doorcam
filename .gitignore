@@ -1,0 +1,10 @@
+.pio/
+.vscode/.browse.c_cpp.db*
+.vscode/ipch/
+firmware/doorcam/app_config.h
+secrets.ini
+*.bin
+*.elf
+*.map
+*.log
+

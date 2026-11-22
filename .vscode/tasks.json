@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "PlatformIO: Build",
+      "type": "shell",
+      "command": "pio",
+      "args": ["run", "-e", "doorcam"],
+      "group": "build",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "PlatformIO: Upload",
+      "type": "shell",
+      "command": "pio",
+      "args": ["run", "-e", "doorcam", "-t", "upload"],
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "PlatformIO: Monitor",
+      "type": "shell",
+      "command": "pio",
+      "args": ["device", "monitor", "-e", "doorcam"],
+      "problemMatcher": ["$platformio"],
+      "isBackground": true
+    }
+  ]
+}
+

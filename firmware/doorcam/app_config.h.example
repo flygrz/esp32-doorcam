@@ -1,0 +1,18 @@
+#pragma once
+
+// Copy this file to app_config.h for local hardware configuration.
+
+#define DOORCAM_CAMERA_GC2145 1
+#define DOORCAM_CAMERA_OV2640 0
+
+#define DOORCAM_AUDIO_ENABLED 0
+#define DOORCAM_MOTION_TIMEOUT_MS (30UL * 1000UL)
+#define DOORCAM_MOTION_SENSITIVITY 35
+
+#define DOORCAM_WIFI_SSID ""
+#define DOORCAM_WIFI_PASSWORD ""
+#define DOORCAM_RECEIVER_HOST ""
+#define DOORCAM_RECEIVER_PORT 23456
+#define DOORCAM_DEVICE_ID "doorcam-01"
+#define DOORCAM_DEVICE_TOKEN ""
+
