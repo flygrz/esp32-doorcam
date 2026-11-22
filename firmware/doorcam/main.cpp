@@ -594,6 +594,27 @@ void stopMotionEvent() {
     }
   }
   finishAudioRecording();
+
+  if (sdReady) {
+    const String aviPath = recorder.path();
+    const String donePath =
+        aviPath.substring(0, aviPath.lastIndexOf('.')) + ".done";
+    File marker = SD.open(donePath, FILE_WRITE);
+    if (marker) {
+      marker.printf("avi=%s\n",
+                    aviPath.substring(aviPath.lastIndexOf('/') + 1).c_str());
+      if (audioReady && SD.exists(audioPath)) {
+        marker.printf("wav=%s\n",
+                      String(audioPath).substring(
+                          String(audioPath).lastIndexOf('/') + 1).c_str());
+      }
+      marker.close();
+      Serial.printf("Upload marker created: %s\n", donePath.c_str());
+    } else {
+      Serial.printf("ERROR: could not create upload marker %s\n",
+                    donePath.c_str());
+    }
+  }
 }
 
 void processTouch() {

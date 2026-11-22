@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <SD.h>
 #include <WiFi.h>
+#include <mbedtls/sha256.h>
 
 namespace {
 
@@ -28,9 +29,32 @@ bool sendFile(const String &path) {
   }
   client.setTimeout(5000);
 
-  client.printf("DOORCAM1 %s %s %s %llu\n", deviceToken->c_str(),
+  mbedtls_sha256_context sha256;
+  mbedtls_sha256_init(&sha256);
+  mbedtls_sha256_starts(&sha256, 0);
+  uint8_t hashBuffer[4096];
+  while (file.available()) {
+    const size_t bytes = file.read(hashBuffer, sizeof(hashBuffer));
+    if (bytes == 0 ||
+        mbedtls_sha256_update(&sha256, hashBuffer, bytes) != 0) {
+      mbedtls_sha256_free(&sha256);
+      file.close();
+      client.stop();
+      return false;
+    }
+  }
+  uint8_t digest[32];
+  mbedtls_sha256_finish(&sha256, digest);
+  mbedtls_sha256_free(&sha256);
+  char digestHex[65];
+  for (size_t i = 0; i < sizeof(digest); ++i) {
+    snprintf(digestHex + i * 2, 3, "%02x", digest[i]);
+  }
+
+  file.seek(0);
+  client.printf("DOORCAM2 %s %s %s %llu %s\n", deviceToken->c_str(),
                 deviceId->c_str(), path.substring(path.lastIndexOf('/') + 1).c_str(),
-                static_cast<unsigned long long>(file.size()));
+                static_cast<unsigned long long>(file.size()), digestHex);
 
   uint8_t buffer[4096];
   while (file.available()) {
@@ -56,6 +80,53 @@ bool sendFile(const String &path) {
   return true;
 }
 
+bool uploadEventMarker(const String &markerPath) {
+  File marker = SD.open(markerPath, FILE_READ);
+  if (!marker) {
+    return false;
+  }
+
+  String aviName;
+  String wavName;
+  while (marker.available()) {
+    String line = marker.readStringUntil('\n');
+    line.trim();
+    if (line.startsWith("avi=")) {
+      aviName = line.substring(4);
+    } else if (line.startsWith("wav=")) {
+      wavName = line.substring(4);
+    }
+  }
+  marker.close();
+
+  if (aviName.isEmpty()) {
+    Serial.printf("Upload: invalid marker %s\n", markerPath.c_str());
+    return false;
+  }
+
+  const String aviPath = String("/doorcam/") + aviName;
+  if (SD.exists(aviPath) && !sendFile(aviPath)) {
+    return false;
+  }
+  if (!SD.exists(aviPath) && !SD.exists(aviPath + ".uploaded")) {
+    Serial.printf("Upload: missing event video %s\n", aviPath.c_str());
+    return false;
+  }
+
+  if (!wavName.isEmpty()) {
+    const String wavPath = String("/doorcam/") + wavName;
+    if (SD.exists(wavPath) && !sendFile(wavPath)) {
+      return false;
+    }
+    if (!SD.exists(wavPath) && !SD.exists(wavPath + ".uploaded")) {
+      Serial.printf("Upload: missing event audio %s\n", wavPath.c_str());
+      return false;
+    }
+  }
+
+  return sendFile(markerPath);
+}
+
 void uploadTask(void *) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -78,12 +149,12 @@ void uploadTask(void *) {
     for (File entry = root.openNextFile(); entry; entry = root.openNextFile()) {
       String path = entry.path();
       if (entry.isDirectory() ||
-          !(path.endsWith(".avi") || path.endsWith(".wav"))) {
+          !path.endsWith(".done")) {
         entry.close();
         continue;
       }
       entry.close();
-      if (!sendFile(path)) {
+      if (!uploadEventMarker(path)) {
         nextAttemptAt = millis() + 30000;
         break;
       }

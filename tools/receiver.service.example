@@ -1,13 +1,15 @@
 [Unit]
 Description=ESP32 doorcam upload receiver
-After=network-online.target
+After=network-online.target mnt-nas\x2dmultimedia.mount
 Wants=network-online.target
+RequiresMountsFor=/mnt/nas-multimedia/raspicam
 
 [Service]
 Type=simple
 User=pi
-EnvironmentFile=/etc/esp32-doorcam/receiver.env
-ExecStart=/usr/bin/python3 /opt/esp32-doorcam/tools/receiver.py --token ${DOORCAM_TOKEN} --output /mnt/doorcam
+ExecStart=/usr/bin/python3 /opt/esp32-doorcam/tools/receiver.py --token-file /etc/esp32-doorcam/token --staging /var/lib/esp32-doorcam/incoming --smb-output /mnt/nas-multimedia/raspicam
+ProtectSystem=full
+ReadWritePaths=/var/lib/esp32-doorcam /mnt/nas-multimedia/raspicam
 Restart=always
 RestartSec=5
 

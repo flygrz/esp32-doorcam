@@ -214,19 +214,25 @@ firmware compiles; audio-enabled hardware/timing validation remains.
 
 ### Phase 6: Pi receiver and Samba delivery
 
-- [x] Small TCP receiver on the Pi; no HTTP/web server on the ESP32.
-- [x] Shared-token request header and LAN-oriented deployment model.
-- [deviation] Transfer uses filename, byte count, and chunks; no SHA-256.
-- [ ] Resume or protocol-level idempotency.
-- [x] Receiver writes temporary files and atomically renames output.
-- [ ] FFmpeg AVI/WAV remux and Samba-specific workflow.
-- [x] ESP upload task retries disconnected or failed transfers.
-- [partial] ESP renames acknowledged uploads to `.uploaded`; retention and
-  deletion policy are unspecified.
+- [x] TCP receiver on `rpitouch` (`192.168.0.86`); no ESP HTTP/web server.
+- [x] Shared-token request header and per-file SHA-256 verification.
+- [x] Event `.done` marker prevents processing before all files arrive.
+- [x] ESP retries failures and queues only marker-complete events.
+- [x] Receiver stages temporary files and atomically renames output.
+- [x] FFmpeg remuxes AVI plus optional WAV into MP4.
+- [x] Pi mounts `//192.168.0.12/Multimedia` and publishes to `raspicam`.
+- [x] `cifs-utils`, boot mount, receiver token file, and systemd service are
+  installed and enabled on `rpitouch`.
+- [partial] ESP upload protocol, Pi checksum acceptance, FFmpeg conversion, and
+  SMB publication were tested independently.
+- [ ] Real ESP-generated event uploaded through every stage after inactivity.
+- [ ] Resume/protocol idempotency, duplicate, corruption, restart, retention,
+  and long-file acceptance tests.
 
-Phase status: **prototype, not end-to-end tested**. Wi-Fi upload, corruption
-rejection, reconnect/restart behavior, duplicates, and Samba output require
-integration testing.
+Phase status: **deployment complete / end-to-end event qualification pending**.
+The service is active and enabled, the CIFS share is writable, and a synthetic
+AVI was converted and published successfully. Continuous motion prevented a
+real ESP event from reaching finalization during deployment validation.
 
 ### Phase 7: OV2640 profile and person detector
 

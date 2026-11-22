@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+apt-get update -qq
+apt-get install -y -qq cifs-utils
+
+install -d -m 755 /opt/esp32-doorcam/tools
+install -m 755 /tmp/receiver.py /opt/esp32-doorcam/tools/receiver.py
+
+install -d -m 700 /etc/esp32-doorcam
+chown root:pi /etc/esp32-doorcam
+chmod 750 /etc/esp32-doorcam
+cut -d= -f2- /tmp/receiver.env > /etc/esp32-doorcam/token
+chown root:pi /etc/esp32-doorcam/token
+chmod 640 /etc/esp32-doorcam/token
+install -m 600 /tmp/cifs.creds /etc/esp32-doorcam/cifs.creds
+
+install -d -o pi -g pi -m 755 /var/lib/esp32-doorcam/incoming
+install -d -m 755 /mnt/nas-multimedia
+
+sed -i '\# /mnt/nas-multimedia #d' /etc/fstab
+cat /tmp/doorcam-fstab >> /etc/fstab
+
+install -m 644 /tmp/receiver.service.example \
+  /etc/systemd/system/esp32-doorcam-receiver.service
+
+if ! mountpoint -q /mnt/nas-multimedia; then
+  mount /mnt/nas-multimedia
+fi
+mkdir -p /mnt/nas-multimedia/raspicam
+
+chown -R pi:pi /var/lib/esp32-doorcam
+systemctl daemon-reload
+systemctl enable --now esp32-doorcam-receiver.service
+
+mountpoint /mnt/nas-multimedia
+test -w /mnt/nas-multimedia/raspicam
+systemctl --no-pager --full status esp32-doorcam-receiver.service

@@ -109,19 +109,23 @@ Set `DOORCAM_UPLOAD_ENABLED` to `1` and provide Wi-Fi, receiver host, and token
 values to send finalized files to the Pi. The ESP32 is a client and does not
 host a web server.
 
-On the Raspberry Pi, point [tools/receiver.py](tools/receiver.py) at a local
-directory backed by the Samba share:
+The deployment target is `rpitouch` at `192.168.0.86`. It receives on port
+`23456`, verifies SHA-256, stages complete events, remuxes with FFmpeg, and
+publishes under `\\NAS08B21D\Multimedia\raspicam\doorcam-01`.
+
+The receiver command is:
 
 ```sh
 python3 tools/receiver.py \
-  --token 'a-long-private-token' \
-  --output /mnt/samba/doorcam
+  --token-file /etc/esp32-doorcam/token \
+  --staging /var/lib/esp32-doorcam/incoming \
+  --smb-output /mnt/nas-multimedia/raspicam
 ```
 
-Use the example systemd unit and an environment file containing
-`DOORCAM_TOKEN=...` for a permanent receiver service. The receiver accepts only
-the configured token and writes each upload atomically. Remuxing AVI/WAV into a
-combined MP4 is the next Pi-side stage.
+Use [tools/deploy-pi.sh](tools/deploy-pi.sh) for the idempotent Pi setup or
+install [tools/receiver.service.example](tools/receiver.service.example)
+manually. Credentials belong only in `/etc/esp32-doorcam/token` and
+`/etc/esp32-doorcam/cifs.creds`, never in Git.
 
 ## Safety and privacy
 
