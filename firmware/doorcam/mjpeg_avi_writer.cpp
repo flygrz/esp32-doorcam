@@ -91,7 +91,7 @@ bool MjpegAviWriter::writeHeader() {
   writeU16(file_, 0);
   writeU16(file_, 0);
   writeU32(file_, 0);
-  writeU32(file_, 1000000);
+  writeU32(file_, 1);
   writeU32(file_, framesPerSecond_);
   writeU32(file_, 0);
   writeU32(file_, 0);
@@ -131,7 +131,7 @@ bool MjpegAviWriter::writeFrame(const uint8_t *data, size_t size) {
     return false;
   }
 
-  const uint32_t offset = file_.position() - moviDataStart_;
+  const uint32_t offset = file_.position() - moviDataStart_ + 4;
   writeFourCC(file_, "00dc");
   writeU32(file_, size);
   if (file_.write(data, size) != size) {
