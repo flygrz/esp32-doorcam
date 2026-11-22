@@ -68,7 +68,7 @@ constexpr int kMotionHeight = (kFrameHeight + 9) / 10;
 constexpr int kMotionPixels = kMotionWidth * kMotionHeight;
 constexpr int kWarmupFrames = 15;
 constexpr int kMotionDebounceFrames = 3;
-constexpr int kMinChangedPixels = kMotionPixels / 20;
+constexpr int kMinChangedPixels = kMotionPixels / 33;
 constexpr int kMaxChangedPixels = kMotionPixels / 2;
 constexpr uint8_t kDisplayBrightness = 100;
 
@@ -90,6 +90,7 @@ uint16_t *displayBuffer = nullptr;
 uint8_t *jpegBuffer = nullptr;
 uint8_t changedRun = 0;
 uint16_t lastChangedPixels = 0;
+uint16_t manualOffScore = 0;
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
@@ -394,6 +395,7 @@ void processTouch() {
     Serial.printf("Touch: x=%u y=%u\n", x, y);
     if (displayOn) {
       manualDisplayOverride = true;
+      manualOffScore = lastChangedPixels;
       setDisplay(false, "manual touch");
     } else {
       manualDisplayOverride = false;
@@ -444,6 +446,7 @@ void processFrame() {
     changedRun = min<uint8_t>(changedRun + 1, kMotionDebounceFrames);
   } else {
     changedRun = 0;
+    manualDisplayOverride = false;
   }
 
   const uint32_t now = millis();
@@ -452,8 +455,15 @@ void processFrame() {
       startMotionEvent();
     }
     lastMotionAt = now;
-    if (!manualDisplayOverride) {
-      setDisplay(true, "continued motion");
+    if (!displayOn) {
+      const uint16_t wakeIncrease =
+          static_cast<uint16_t>(max<int>(24, manualOffScore / 4));
+      if (!manualDisplayOverride ||
+          lastChangedPixels >= manualOffScore + wakeIncrease) {
+        setDisplay(true, manualDisplayOverride ? "new motion after manual off"
+                                                : "continued motion");
+        manualDisplayOverride = false;
+      }
     }
   }
 
