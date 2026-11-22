@@ -7,11 +7,21 @@ Raspberry Pi for storage in a Samba share.
 
 ## Project status
 
-Hardware bring-up is in progress. The current firmware is an Elecrow-specific
-display/touch smoke test: it powers the board through the AW9523, initializes
-the ST7789 display and CST816S touch controller, and draws a visible test
-screen. Camera, recording, motion, and transfer features are implemented
-incrementally as described in [the implementation plan](docs/PLAN.md).
+The current firmware implements the first working doorcam milestone on the
+Elecrow hardware:
+
+- starts with the display backlight off;
+- captures frames from the GC2145;
+- detects motion and wakes the display;
+- records motion-active video as MJPEG AVI on the SD card;
+- turns the display off after 30 seconds without motion;
+- supports manual display toggle by touch with corrected horizontal
+  coordinates;
+- can record optional 16 kHz mono PCM audio as a WAV sidecar;
+- can upload finalized files to a Raspberry Pi TCP receiver.
+
+The remaining camera-selection, remuxing, provisioning, and hardening work is
+tracked in [the implementation plan](docs/PLAN.md).
 
 ## Target hardware
 
@@ -67,6 +77,30 @@ PlatformIO tasks in VS Code:
 
 `secrets.ini` and local `app_config.h` contain deployment-specific values and
 are ignored by Git.
+
+## Optional audio and Pi upload
+
+Copy `firmware/doorcam/app_config.h.example` to
+`firmware/doorcam/app_config.h`. Audio and upload are disabled by default.
+
+Set `DOORCAM_AUDIO_ENABLED` to `1` to write `event-N.wav` beside each AVI.
+Set `DOORCAM_UPLOAD_ENABLED` to `1` and provide Wi-Fi, receiver host, and token
+values to send finalized files to the Pi. The ESP32 is a client and does not
+host a web server.
+
+On the Raspberry Pi, point [tools/receiver.py](tools/receiver.py) at a local
+directory backed by the Samba share:
+
+```sh
+python3 tools/receiver.py \
+  --token 'a-long-private-token' \
+  --output /mnt/samba/doorcam
+```
+
+Use the example systemd unit and an environment file containing
+`DOORCAM_TOKEN=...` for a permanent receiver service. The receiver accepts only
+the configured token and writes each upload atomically. Remuxing AVI/WAV into a
+combined MP4 is the next Pi-side stage.
 
 ## Safety and privacy
 

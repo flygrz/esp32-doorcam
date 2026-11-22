@@ -1,0 +1,15 @@
+[Unit]
+Description=ESP32 doorcam upload receiver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+EnvironmentFile=/etc/esp32-doorcam/receiver.env
+ExecStart=/usr/bin/python3 /opt/esp32-doorcam/tools/receiver.py --token ${DOORCAM_TOKEN} --output /mnt/doorcam
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

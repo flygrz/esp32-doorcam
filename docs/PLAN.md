@@ -1,5 +1,20 @@
 # ESP32 Doorcam Implementation Plan
 
+## Implemented baseline
+
+- [x] Elecrow AW9523 board power and backlight
+- [x] ST7789 preview and CST816S corrected touch toggle
+- [x] Initially-off display and 30-second inactivity policy
+- [x] GC2145 RGB565 capture with motion analysis
+- [x] MJPEG AVI writing to SD
+- [x] Optional 16 kHz mono WAV sidecar
+- [x] Configurable ESP-to-Pi TCP upload client
+- [x] Minimal authenticated Pi receiver
+
+Remaining work includes sustained recording qualification, automatic retries
+and queue recovery, Pi-side FFmpeg remuxing, runtime configuration, and the
+OV2640 profile.
+
 ## Goal
 
 Build a dependable unattended door camera without an ESP-hosted web server.

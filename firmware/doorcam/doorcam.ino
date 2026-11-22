@@ -1,53 +1,547 @@
 #include <Arduino.h>
+#include <ESP_I2S.h>
+#include <SD.h>
+#include <SPI.h>
+#include <WiFi.h>
 #include <Wire.h>
+#include <esp_camera.h>
+#include <img_converters.h>
 
 #include "board_display.h"
 #include "elecrow_aw9523.h"
+#include "mjpeg_avi_writer.h"
+#include "upload_client.h"
 
 #if __has_include("app_config.h")
 #include "app_config.h"
 #endif
 
+#ifndef DOORCAM_MOTION_TIMEOUT_MS
+#define DOORCAM_MOTION_TIMEOUT_MS (30UL * 1000UL)
+#endif
+#ifndef DOORCAM_MOTION_SENSITIVITY
+#define DOORCAM_MOTION_SENSITIVITY 35
+#endif
+#ifndef DOORCAM_AUDIO_ENABLED
+#define DOORCAM_AUDIO_ENABLED 0
+#endif
+#ifndef DOORCAM_FRAME_INTERVAL_MS
+#define DOORCAM_FRAME_INTERVAL_MS 100
+#endif
+#ifndef DOORCAM_UPLOAD_ENABLED
+#define DOORCAM_UPLOAD_ENABLED 0
+#endif
+#ifndef DOORCAM_WIFI_SSID
+#define DOORCAM_WIFI_SSID ""
+#endif
+#ifndef DOORCAM_WIFI_PASSWORD
+#define DOORCAM_WIFI_PASSWORD ""
+#endif
+#ifndef DOORCAM_RECEIVER_HOST
+#define DOORCAM_RECEIVER_HOST ""
+#endif
+#ifndef DOORCAM_RECEIVER_PORT
+#define DOORCAM_RECEIVER_PORT 23456
+#endif
+#ifndef DOORCAM_DEVICE_ID
+#define DOORCAM_DEVICE_ID "doorcam-01"
+#endif
+#ifndef DOORCAM_DEVICE_TOKEN
+#define DOORCAM_DEVICE_TOKEN ""
+#endif
+
+namespace {
+
+constexpr int kI2cSda = 16;
+constexpr int kI2cScl = 15;
+constexpr int kSdSck = 7;
+constexpr int kSdMiso = 6;
+constexpr int kSdMosi = 8;
+constexpr int kSdCs = -1;
+
+constexpr int kFrameWidth = 400;
+constexpr int kFrameHeight = 296;
+constexpr int kDisplayWidth = 240;
+constexpr int kDisplayHeight = 284;
+constexpr int kMotionWidth = (kFrameWidth + 9) / 10;
+constexpr int kMotionHeight = (kFrameHeight + 9) / 10;
+constexpr int kMotionPixels = kMotionWidth * kMotionHeight;
+constexpr int kWarmupFrames = 15;
+constexpr int kMotionDebounceFrames = 3;
+constexpr int kMinChangedPixels = kMotionPixels / 20;
+constexpr int kMaxChangedPixels = kMotionPixels / 2;
+constexpr uint8_t kDisplayBrightness = 100;
+
+MjpegAviWriter recorder;
+File audioFile;
+I2SClass microphone;
+
+bool displayOn = false;
+bool manualDisplayOverride = false;
+bool motionActive = false;
+bool cameraReady = false;
+bool sdReady = false;
+bool motionBaselineReady = false;
+bool audioFileOpen = false;
+bool audioReady = false;
+uint8_t motionBackground[kMotionPixels];
+uint8_t motionLuminance[kMotionPixels];
+uint16_t *displayBuffer = nullptr;
+uint8_t *jpegBuffer = nullptr;
+uint8_t changedRun = 0;
+uint16_t lastChangedPixels = 0;
+uint16_t warmupFrames = 0;
+uint32_t lastMotionAt = 0;
+uint32_t lastDisplayActivityAt = 0;
+uint32_t lastFrameAt = 0;
+uint32_t eventNumber = 0;
+bool touching = false;
+char audioPath[64] = {};
+
+camera_config_t cameraConfig = {
+    .pin_pwdn = -1,
+    .pin_reset = -1,
+    .pin_xclk = 39,
+    .pin_sccb_sda = 41,
+    .pin_sscb_scl = 40,
+    .pin_d7 = 46,
+    .pin_d6 = 38,
+    .pin_d5 = 47,
+    .pin_d4 = 21,
+    .pin_d3 = 19,
+    .pin_d2 = 17,
+    .pin_d1 = 18,
+    .pin_d0 = 20,
+    .pin_vsync = 42,
+    .pin_href = 45,
+    .pin_pclk = 48,
+    .xclk_freq_hz = 10000000,
+    .ledc_timer = LEDC_TIMER_0,
+    .ledc_channel = LEDC_CHANNEL_0,
+    .pixel_format = PIXFORMAT_RGB565,
+    .frame_size = FRAMESIZE_CIF,
+    .jpeg_quality = 12,
+    .fb_count = 2,
+    .fb_location = CAMERA_FB_IN_PSRAM,
+    .grab_mode = CAMERA_GRAB_LATEST,
+};
+
+bool initializeCamera() {
+  esp_err_t result = esp_camera_init(&cameraConfig);
+  if (result != ESP_OK) {
+    Serial.printf("ERROR: camera init failed: 0x%x\n", result);
+    return false;
+  }
+
+  sensor_t *sensor = esp_camera_sensor_get();
+  if (sensor == nullptr) {
+    Serial.println("ERROR: camera sensor unavailable");
+    return false;
+  }
+
+  sensor->set_brightness(sensor, -2);
+  sensor->set_contrast(sensor, -1);
+  sensor->set_saturation(sensor, -2);
+  sensor->set_special_effect(sensor, 0);
+  sensor->set_whitebal(sensor, 1);
+  sensor->set_awb_gain(sensor, 0);
+  sensor->set_wb_mode(sensor, 0);
+  sensor->set_exposure_ctrl(sensor, 1);
+  sensor->set_aec2(sensor, 1);
+  sensor->set_ae_level(sensor, 0);
+  sensor->set_gain_ctrl(sensor, 1);
+  sensor->set_bpc(sensor, 0);
+  sensor->set_wpc(sensor, 1);
+  sensor->set_raw_gma(sensor, 1);
+  sensor->set_lenc(sensor, 1);
+  sensor->set_hmirror(sensor, 0);
+  sensor->set_vflip(sensor, 0);
+  sensor->set_dcw(sensor, 1);
+
+  Serial.printf("Camera initialized (PID 0x%04x)\n", sensor->id.PID);
+  return true;
+}
+
+bool initializeSd() {
+  SPI.begin(kSdSck, kSdMiso, kSdMosi, kSdCs);
+  if (!SD.begin()) {
+    Serial.println("SD card unavailable; recording and upload queue disabled");
+    return false;
+  }
+
+  if (!SD.exists("/doorcam")) {
+    SD.mkdir("/doorcam");
+  }
+  Serial.printf("SD card ready: %llu MiB\n", SD.totalBytes() / (1024ULL * 1024ULL));
+  return true;
+}
+
+void ensureNextEventNumber() {
+  do {
+    char path[64];
+    snprintf(path, sizeof(path), "/doorcam/event-%lu.avi",
+             static_cast<unsigned long>(++eventNumber));
+    if (!SD.exists(path)) {
+      --eventNumber;
+      return;
+    }
+  } while (eventNumber < 1000000);
+}
+
+bool initializeAudio() {
+  if (!DOORCAM_AUDIO_ENABLED || !sdReady) {
+    return false;
+  }
+  microphone.setPinsPdmRx(1, 2);
+  if (!microphone.begin(I2S_MODE_PDM_RX, 16000, I2S_DATA_BIT_WIDTH_16BIT,
+                        I2S_SLOT_MODE_MONO)) {
+    Serial.println("ERROR: I2S microphone initialization failed");
+    return false;
+  }
+  return true;
+}
+
+void patchWavU32(size_t position, uint32_t value) {
+  const size_t original = audioFile.position();
+  audioFile.seek(position);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&value), sizeof(value));
+  audioFile.seek(original);
+}
+
+bool startAudioRecording(const char *stem) {
+  if (!audioReady) {
+    return false;
+  }
+  snprintf(audioPath, sizeof(audioPath), "%s.wav", stem);
+  audioFile = SD.open(audioPath, FILE_WRITE);
+  if (!audioFile) {
+    Serial.println("ERROR: could not create audio sidecar");
+    return false;
+  }
+  audioFileOpen = true;
+  audioFile.write(reinterpret_cast<const uint8_t *>("RIFF"), 4);
+  const uint32_t zero = 0;
+  audioFile.write(reinterpret_cast<const uint8_t *>(&zero), 4);
+  audioFile.write(reinterpret_cast<const uint8_t *>("WAVEfmt "), 8);
+  const uint32_t formatSize = 16;
+  const uint16_t pcm = 1;
+  const uint16_t channels = 1;
+  const uint32_t sampleRate = 16000;
+  const uint32_t byteRate = sampleRate * 2;
+  const uint16_t blockAlign = 2;
+  const uint16_t bitsPerSample = 16;
+  audioFile.write(reinterpret_cast<const uint8_t *>(&formatSize), 4);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&pcm), 2);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&channels), 2);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&sampleRate), 4);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&byteRate), 4);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&blockAlign), 2);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&bitsPerSample), 2);
+  audioFile.write(reinterpret_cast<const uint8_t *>("data"), 4);
+  audioFile.write(reinterpret_cast<const uint8_t *>(&zero), 4);
+  return true;
+}
+
+void writeAudioChunk() {
+  if (!audioFileOpen) {
+    return;
+  }
+  uint8_t buffer[3200];
+  const size_t bytes = microphone.readBytes(
+      reinterpret_cast<char *>(buffer), sizeof(buffer));
+  if (bytes > 0 && audioFile.write(buffer, bytes) != bytes) {
+    Serial.println("ERROR: failed to write audio sample");
+  }
+}
+
+void finishAudioRecording() {
+  if (!audioFileOpen) {
+    return;
+  }
+  const uint32_t end = audioFile.position();
+  patchWavU32(4, end - 8);
+  patchWavU32(40, end - 44);
+  audioFile.flush();
+  audioFile.close();
+  audioFileOpen = false;
+  Serial.printf("Audio finalized: %s\n", audioPath);
+}
+
+void setDisplay(bool enabled, const char *reason) {
+  if (displayOn == enabled) {
+    return;
+  }
+
+  displayOn = enabled;
+  boardIo.setBacklight(enabled ? kDisplayBrightness : 0);
+  if (enabled) {
+    lastDisplayActivityAt = millis();
+    Serial.printf("Display on: %s\n", reason);
+  } else {
+    display.fillScreen(TFT_BLACK);
+    Serial.printf("Display off: %s\n", reason);
+  }
+}
+
+bool decodeMotionFrame(const camera_fb_t *frame) {
+  if (frame->format != PIXFORMAT_RGB565 ||
+      frame->width != kFrameWidth || frame->height != kFrameHeight) {
+    return false;
+  }
+
+  const auto *pixels = reinterpret_cast<const uint16_t *>(frame->buf);
+  int output = 0;
+  for (int y = 4; y < kFrameHeight; y += 10) {
+    for (int x = 4; x < kFrameWidth; x += 10) {
+      const uint16_t pixel = pixels[y * kFrameWidth + x];
+      ++output;
+    const uint8_t red = ((pixel >> 11) & 0x1F) * 255 / 31;
+    const uint8_t green = ((pixel >> 5) & 0x3F) * 255 / 63;
+    const uint8_t blue = (pixel & 0x1F) * 255 / 31;
+    const uint8_t luminance = (red * 30 + green * 59 + blue * 11) / 100;
+
+      if (!motionBaselineReady) {
+        motionBackground[output - 1] = luminance;
+      } else {
+        motionLuminance[output - 1] = luminance;
+      }
+    }
+  }
+  return true;
+}
+
+bool detectMotion(const camera_fb_t *frame) {
+  if (!decodeMotionFrame(frame)) {
+    return false;
+  }
+
+  if (!motionBaselineReady) {
+    if (++warmupFrames >= kWarmupFrames) {
+      motionBaselineReady = true;
+      Serial.println("Motion detector baseline ready");
+    }
+    return false;
+  }
+
+  int changedPixels = 0;
+  for (int i = 0; i < kMotionPixels; ++i) {
+    const int difference = abs(static_cast<int>(motionLuminance[i]) -
+                               static_cast<int>(motionBackground[i]));
+    if (difference >= DOORCAM_MOTION_SENSITIVITY) {
+      ++changedPixels;
+    }
+    motionBackground[i] =
+        (motionBackground[i] * 31 + motionLuminance[i]) / 32;
+  }
+
+  lastChangedPixels = changedPixels;
+  return changedPixels >= kMinChangedPixels && changedPixels <= kMaxChangedPixels;
+}
+
+void startMotionEvent() {
+  const uint32_t now = millis();
+  motionActive = true;
+  lastMotionAt = now;
+  manualDisplayOverride = false;
+  setDisplay(true, "motion");
+
+  if (!sdReady) {
+    return;
+  }
+
+  ensureNextEventNumber();
+  char path[64];
+  snprintf(path, sizeof(path), "/doorcam/event-%lu.avi",
+           static_cast<unsigned long>(++eventNumber));
+  if (recorder.begin(path, kFrameWidth, kFrameHeight,
+                     1000 / DOORCAM_FRAME_INTERVAL_MS)) {
+    Serial.printf("Recording %s\n", path);
+    char stem[60];
+    strncpy(stem, path, sizeof(stem) - 1);
+    char *extension = strrchr(stem, '.');
+    if (extension != nullptr) {
+      *extension = '\0';
+    }
+    startAudioRecording(stem);
+  } else {
+    Serial.println("ERROR: could not start recording");
+  }
+}
+
+void stopMotionEvent() {
+  if (!motionActive) {
+    return;
+  }
+  motionActive = false;
+  if (recorder.isOpen()) {
+    if (recorder.finish()) {
+      Serial.printf("Recording finalized: %s (%lu frames)\n",
+                    recorder.path(), static_cast<unsigned long>(recorder.frameCount()));
+    } else {
+      Serial.println("ERROR: recording finalization failed");
+    }
+  }
+  finishAudioRecording();
+}
+
+void processTouch() {
+  uint16_t rawX;
+  uint16_t y;
+  const bool nowTouching = display.getTouch(&rawX, &y);
+
+  if (nowTouching && !touching) {
+    const uint16_t x = 239 - rawX;
+    Serial.printf("Touch: x=%u y=%u\n", x, y);
+    if (displayOn) {
+      manualDisplayOverride = true;
+      setDisplay(false, "manual touch");
+    } else {
+      manualDisplayOverride = false;
+      setDisplay(true, "manual touch");
+    }
+  }
+  touching = nowTouching;
+}
+
+void drawCameraFrame(const camera_fb_t *frame) {
+  if (!displayOn || displayBuffer == nullptr ||
+      frame->format != PIXFORMAT_RGB565) {
+    return;
+  }
+
+  const auto *source = reinterpret_cast<const uint16_t *>(frame->buf);
+  constexpr int xOffset = (kFrameWidth - kDisplayWidth) / 2;
+  for (int y = 0; y < kDisplayHeight; ++y) {
+    const int sourceY = y * kFrameHeight / kDisplayHeight;
+    for (int x = 0; x < kDisplayWidth; ++x) {
+      const uint16_t pixel = source[sourceY * kFrameWidth + xOffset + x];
+      displayBuffer[y * kDisplayWidth + x] = (pixel << 8) | (pixel >> 8);
+    }
+  }
+
+  display.fillScreen(TFT_BLACK);
+  display.pushImageDMA(0, 0, kDisplayWidth, kDisplayHeight, displayBuffer);
+  display.setTextDatum(TL_DATUM);
+  display.setTextColor(TFT_WHITE, TFT_BLACK);
+  display.setTextSize(1);
+  display.drawString(recorder.isOpen() ? "REC" : "LIVE", 6, 6);
+}
+
+void processFrame() {
+  if (!cameraReady) {
+    return;
+  }
+
+  camera_fb_t *frame = esp_camera_fb_get();
+  if (frame == nullptr) {
+    Serial.println("WARN: camera frame unavailable");
+    return;
+  }
+
+  const bool rawMotion = detectMotion(frame);
+  if (rawMotion) {
+    changedRun = min<uint8_t>(changedRun + 1, kMotionDebounceFrames);
+  } else {
+    changedRun = 0;
+  }
+
+  const uint32_t now = millis();
+  if (changedRun >= kMotionDebounceFrames) {
+    if (!motionActive) {
+      startMotionEvent();
+    }
+    lastMotionAt = now;
+    if (!manualDisplayOverride) {
+      setDisplay(true, "continued motion");
+    }
+  }
+
+  if (rawMotion && (now % 5000UL < DOORCAM_FRAME_INTERVAL_MS)) {
+    Serial.printf("Motion score: %u/%u\n", lastChangedPixels, kMotionPixels);
+  }
+
+  if (motionActive && recorder.isOpen()) {
+    size_t jpegLength = 0;
+    if (fmt2jpg(frame->buf, frame->len, frame->width, frame->height,
+                PIXFORMAT_RGB565, 12, &jpegBuffer, &jpegLength)) {
+      if (!recorder.writeFrame(jpegBuffer, jpegLength)) {
+        Serial.println("ERROR: failed to write video frame");
+      }
+      writeAudioChunk();
+      free(jpegBuffer);
+      jpegBuffer = nullptr;
+    } else {
+      Serial.println("ERROR: JPEG conversion failed");
+    }
+  }
+
+  drawCameraFrame(frame);
+  esp_camera_fb_return(frame);
+
+  if (motionActive && now - lastMotionAt >= DOORCAM_MOTION_TIMEOUT_MS) {
+    stopMotionEvent();
+  }
+  if (displayOn && !motionActive && now - lastDisplayActivityAt >= DOORCAM_MOTION_TIMEOUT_MS) {
+    setDisplay(false, "30 second inactivity timeout");
+  }
+}
+
+}  // namespace
+
 void setup() {
   Serial.begin(115200);
   Serial.println();
-  Serial.println("ESP32-S3 Elecrow doorcam hardware smoke test");
+  Serial.println("ESP32-S3 Elecrow doorcam");
 
-  Wire.begin(16, 15, 100000U);
+  if (!psramInit() || psramFound() == 0) {
+    Serial.println("ERROR: PSRAM unavailable");
+  }
+
+  Wire.begin(kI2cSda, kI2cScl, 100000U);
   delay(200);
-
   if (!boardIo.begin()) {
-    Serial.println("ERROR: AW9523 I/O expander not found at 0x5A");
+    Serial.println("ERROR: AW9523 I/O expander unavailable");
   } else {
-    Serial.println("AW9523 initialized");
     boardIo.setPower(true);
     delay(100);
-    boardIo.setBacklight(100);
+    boardIo.setBacklight(0);
   }
 
   display.init();
   display.initDMA();
   display.startWrite();
   display.setColorDepth(16);
-  display.fillScreen(TFT_NAVY);
-  display.setTextDatum(MC_DATUM);
-  display.setTextColor(TFT_WHITE, TFT_NAVY);
-  display.setTextSize(2);
-  display.drawString("DOORCAM", 120, 95);
-  display.setTextSize(1);
-  display.drawString("Elecrow ESP32-S3R8", 120, 130);
-  display.drawString("Touch to test", 120, 155);
-  Serial.println("Display initialized");
+  display.fillScreen(TFT_BLACK);
+  boardIo.setBacklight(0);
+
+  sdReady = initializeSd();
+  audioReady = initializeAudio();
+  displayBuffer = static_cast<uint16_t *>(
+      heap_caps_malloc(kDisplayWidth * kDisplayHeight * sizeof(uint16_t),
+                       MALLOC_CAP_SPIRAM));
+  cameraReady = initializeCamera();
+  if (!cameraReady) {
+    Serial.println("Camera startup failed; display remains touch-enabled");
+  }
+
+  lastDisplayActivityAt = millis();
+  Serial.printf("Audio capture: %s\n",
+                audioReady ? "enabled" : "disabled");
+  startUploadClient(&motionActive, DOORCAM_UPLOAD_ENABLED, DOORCAM_WIFI_SSID,
+                    DOORCAM_WIFI_PASSWORD, DOORCAM_RECEIVER_HOST,
+                    DOORCAM_RECEIVER_PORT, DOORCAM_DEVICE_ID,
+                    DOORCAM_DEVICE_TOKEN);
+  Serial.println("Display starts off; touch or motion will enable it");
 }
 
 void loop() {
-  uint16_t x;
-  uint16_t y;
-  if (display.getTouch(&x, &y)) {
-    Serial.printf("Touch: x=%u y=%u\n", x, y);
-    display.fillCircle(x, y, 8, TFT_GREEN);
-    delay(150);
-  }
-  delay(10);
-}
+  processTouch();
 
+  const uint32_t now = millis();
+  if (now - lastFrameAt >= DOORCAM_FRAME_INTERVAL_MS) {
+    lastFrameAt = now;
+    processFrame();
+  }
+
+  delay(5);
+}
