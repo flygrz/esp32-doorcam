@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import datetime
 import hashlib
 import os
 import pathlib
@@ -107,7 +108,8 @@ def process_event(marker: pathlib.Path, smb_output: pathlib.Path) -> bool:
     if not avi.exists() or (wav is not None and not wav.exists()):
         return False
 
-    target_directory = smb_output / directory.name
+    day = datetime.datetime.now().strftime("%Y%m%d")
+    target_directory = smb_output / day
     target_directory.mkdir(parents=True, exist_ok=True)
     output = target_directory / f"{avi.stem}.mp4"
     temporary = output.with_suffix(".part.mp4")

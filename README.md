@@ -111,7 +111,8 @@ host a web server.
 
 The deployment target is `rpitouch` at `192.168.0.86`. It receives on port
 `23456`, verifies SHA-256, stages complete events, remuxes with FFmpeg, and
-publishes under `\\NAS08B21D\Multimedia\raspicam\doorcam-01`.
+publishes directly under a daily folder such as
+`\\NAS08B21D\Multimedia\raspicam\20261122`.
 
 The receiver command is:
 

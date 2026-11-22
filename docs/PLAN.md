@@ -220,7 +220,8 @@ firmware compiles; audio-enabled hardware/timing validation remains.
 - [x] ESP retries failures and queues only marker-complete events.
 - [x] Receiver stages temporary files and atomically renames output.
 - [x] FFmpeg remuxes AVI plus optional WAV into MP4.
-- [x] Pi mounts `//192.168.0.12/Multimedia` and publishes to `raspicam`.
+- [x] Pi mounts `//192.168.0.12/Multimedia` and publishes to date folders
+  (`raspicam/YYYYMMDD`).
 - [x] `cifs-utils`, boot mount, receiver token file, and systemd service are
   installed and enabled on `rpitouch`.
 - [partial] ESP upload protocol, Pi checksum acceptance, FFmpeg conversion, and
