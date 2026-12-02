@@ -28,6 +28,7 @@ motion_sensitivity=70
 motion_timeout_ms=30000
 global_light_rejection_percent=70
 display_mode=crop
+camera_model=auto
 ```
 
 Higher values require a larger luminance change and therefore make detection
@@ -40,6 +41,10 @@ when at least this percentage of the frame changes together. Valid values are
 `display_mode` controls preview framing only: `crop` fills the portrait display
 without distortion by center-cropping the sides, while `fit` shows the full
 landscape image with black letterboxing.
+`camera_model` selects the expected installed sensor: `auto`, `gc2145`, or
+`ov2640`. Change it in the SD config, physically fit the matching module, and
+reboot. An explicit model fails camera initialization clearly if the detected
+sensor PID does not match.
 
 The remaining camera-selection, remuxing, provisioning, and hardening work is
 tracked in [the implementation plan](docs/PLAN.md).
@@ -48,8 +53,7 @@ tracked in [the implementation plan](docs/PLAN.md).
 
 - Elecrow AI Camera Development Board, model SAD00006D
 - ESP32-S3R8, 8 MB PSRAM, 16 MB flash
-- 2 MP GC2145 camera, initially
-- OV2640 replacement camera, later
+- GC2145 and OV2640 camera modules (runtime-selectable firmware)
 - 1.83-inch 320 x 240 capacitive-touch TFT
 - MicroSD slot, MEMS microphone, Wi-Fi 4
 

@@ -23,8 +23,9 @@ integration still require end-to-end qualification.
 ## Goal
 
 Build a dependable unattended door camera without an ESP-hosted web server.
-The first hardware target is the Elecrow GC2145 board. Support for OV2640 is a
-compile-time and configuration boundary, not a one-off branch.
+The first hardware target is the Elecrow GC2145 board. Both GC2145 and OV2640
+use the same DVP pin map and UXGA RGB565 pipeline. The installed module is
+selected and verified at runtime through `camera_model=auto|gc2145|ov2640`.
 
 ## Architecture decisions
 
@@ -162,14 +163,14 @@ remain.
 
 ### Phase 2: Capture and display
 
-- [deviation] Use GC2145 RGB565 output and direct nearest-neighbor scaling.
-- [partial] UXGA capture works; no camera-model abstraction or OV2640 profile.
+- - [deviation] Use RGB565 output and direct nearest-neighbor scaling.
+- [x] Runtime camera model selection and PID verification for GC2145/OV2640.
 - [x] Aspect-preserving SD-selectable `crop` and `fit` preview modes.
 - [partial] One-time frame dimensions are logged; dropped-frame counters remain.
 
-Phase status: **partial**. Preview, repeated cold boot, orientation, and manual
-display transitions work in bench testing. Long-run frame-rate and
-dropped-frame measurements are outstanding.
+Phase status: **partial**. GC2145 preview, repeated cold boot, orientation, and
+manual display transitions work in bench testing. OV2640 hardware validation
+and long-run frame-rate/dropped-frame measurements remain outstanding.
 
 ### Phase 3: Motion and display state
 
@@ -214,16 +215,16 @@ firmware compiles; audio-enabled hardware/timing validation remains.
 
 ### Phase 6: Pi receiver and Samba delivery
 
-- [x] TCP receiver on `rpitouch` (`192.168.0.86`); no ESP HTTP/web server.
+- [x] Raspberry Pi TCP receiver; no ESP HTTP/web server.
 - [x] Shared-token request header and per-file SHA-256 verification.
 - [x] Event `.done` marker prevents processing before all files arrive.
 - [x] ESP retries failures and queues only marker-complete events.
 - [x] Receiver stages temporary files and atomically renames output.
 - [x] FFmpeg remuxes AVI plus optional WAV into MP4.
-- [x] Pi mounts `//192.168.0.12/Multimedia` and publishes to date folders
-  (`raspicam/YYYYMMDD`).
+- [x] Pi mounts a configured SMB share and publishes to date folders
+  (`YYYYMMDD`).
 - [x] `cifs-utils`, boot mount, receiver token file, and systemd service are
-  installed and enabled on `rpitouch`.
+  installed and enabled on the deployment Pi.
 - [partial] ESP upload protocol, Pi checksum acceptance, FFmpeg conversion, and
   SMB publication were tested independently.
 - [ ] Real ESP-generated event uploaded through every stage after inactivity.
@@ -237,11 +238,12 @@ real ESP event from reaching finalization during deployment validation.
 
 ### Phase 7: OV2640 profile and person detector
 
-Phase status: **not started**.
+Phase status: **OV2640 profile implemented, hardware validation pending;
+person detector not started**.
 
 - Confirm connector compatibility, physical mounting, lens view, and
   electrical support.
-- Add a distinct `OV2640` pin/sensor profile and JPEG settings.
+- [x] Add a runtime-selectable `OV2640` profile with detected PID verification.
 - Repeat camera, motion, and recording qualification.
 - Prototype a quantized person model only if measured performance remains
   within the latency and memory budgets.
@@ -275,6 +277,7 @@ Implemented runtime settings:
 - `motion_timeout_ms`;
 - `global_light_rejection_percent`;
 - `display_mode` (`crop` or `fit`).
+- `camera_model` (`auto`, `gc2145`, or `ov2640`).
 
 Open configuration work includes ROI, frame size/quality, display brightness,
 storage retention, event limits, and runtime Wi-Fi/receiver provisioning.
@@ -327,7 +330,7 @@ the hardware drivers needed by this local-only project.
 4. [partial] Playable SD recordings; robust file lifecycle remains open.
 5. [partial] Audio implementation; synchronization/remux remains open.
 6. [partial] ESP/Pi upload prototype; Samba delivery remains open.
-7. [ ] OV2640 configuration profile.
+7. [partial] Runtime-selectable OV2640 profile; hardware qualification pending.
 8. [ ] Optional person-classification model behind a feature flag.
 
 ## Verification matrix

@@ -2,8 +2,7 @@
 
 // Copy this file to app_config.h for local hardware configuration.
 
-#define DOORCAM_CAMERA_GC2145 1
-#define DOORCAM_CAMERA_OV2640 0
+#define DOORCAM_CAMERA_MODEL "auto"
 
 #define DOORCAM_AUDIO_ENABLED 0
 #define DOORCAM_MOTION_TIMEOUT_MS (30UL * 1000UL)

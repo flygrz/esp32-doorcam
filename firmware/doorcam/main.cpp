@@ -25,6 +25,9 @@
 #ifndef DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT
 #define DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT 70
 #endif
+#ifndef DOORCAM_CAMERA_MODEL
+#define DOORCAM_CAMERA_MODEL "auto"
+#endif
 #ifndef DOORCAM_AUDIO_ENABLED
 #define DOORCAM_AUDIO_ENABLED 0
 #endif
@@ -98,6 +101,7 @@ int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
 uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
 int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
 bool displayFitMode = false;
+char cameraModel[8] = {};
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
@@ -134,6 +138,21 @@ camera_config_t cameraConfig = {
     .grab_mode = CAMERA_GRAB_LATEST,
 };
 
+bool cameraModelIs(const char *name) {
+  return strcmp(cameraModel, name) == 0;
+}
+
+bool setCameraModel(const char *name) {
+  if (strcmp(name, "auto") != 0 &&
+      strcmp(name, "gc2145") != 0 &&
+      strcmp(name, "ov2640") != 0) {
+    return false;
+  }
+  strncpy(cameraModel, name, sizeof(cameraModel) - 1);
+  cameraModel[sizeof(cameraModel) - 1] = '\0';
+  return true;
+}
+
 bool initializeCamera() {
   esp_err_t result = esp_camera_init(&cameraConfig);
   if (result != ESP_OK) {
@@ -147,9 +166,20 @@ bool initializeCamera() {
     return false;
   }
 
-  sensor->set_brightness(sensor, -2);
-  sensor->set_contrast(sensor, -1);
-  sensor->set_saturation(sensor, -2);
+  const bool isGc2145 = sensor->id.PID == 0x2145;
+  const bool isOv2640 = sensor->id.PID == 0x26;
+  if ((cameraModelIs("gc2145") && !isGc2145) ||
+      (cameraModelIs("ov2640") && !isOv2640) ||
+      (cameraModelIs("auto") && !isGc2145 && !isOv2640)) {
+    Serial.printf("ERROR: camera_model=%s does not match detected PID 0x%04x\n",
+                  cameraModel, sensor->id.PID);
+    esp_camera_deinit();
+    return false;
+  }
+
+  sensor->set_brightness(sensor, isGc2145 ? -2 : 0);
+  sensor->set_contrast(sensor, isGc2145 ? -1 : 0);
+  sensor->set_saturation(sensor, isGc2145 ? -2 : 0);
   sensor->set_special_effect(sensor, 0);
   sensor->set_whitebal(sensor, 1);
   sensor->set_awb_gain(sensor, 0);
@@ -166,7 +196,8 @@ bool initializeCamera() {
   sensor->set_vflip(sensor, 0);
   sensor->set_dcw(sensor, 1);
 
-  Serial.printf("Camera initialized (PID 0x%04x)\n", sensor->id.PID);
+  Serial.printf("Camera initialized: %s (PID 0x%04x, requested %s)\n",
+                isGc2145 ? "GC2145" : "OV2640", sensor->id.PID, cameraModel);
   return true;
 }
 
@@ -210,6 +241,8 @@ void loadSdConfiguration() {
                  globalLightRejectionPercent);
     config.printf("# Preview framing: crop preserves aspect ratio; fit letterboxes.\n");
     config.printf("display_mode=%s\n", displayFitMode ? "fit" : "crop");
+    config.printf("# Camera module: auto, gc2145, or ov2640.\n");
+    config.printf("camera_model=%s\n", cameraModel);
     config.flush();
     config.close();
     Serial.println("Created /doorcam/config.txt with default motion sensitivity");
@@ -233,6 +266,7 @@ void loadSdConfiguration() {
   bool timeoutFound = false;
   bool lightRejectionFound = false;
   bool displayModeFound = false;
+  bool cameraModelFound = false;
   char *line = contents;
   while (line < contents + bytes) {
     char *end = strpbrk(line, "\r\n");
@@ -306,6 +340,13 @@ void loadSdConfiguration() {
             Serial.printf("WARN: invalid display_mode '%s'; using %s\n",
                           value, displayFitMode ? "fit" : "crop");
           }
+        } else if (strcmp(line, "camera_model") == 0) {
+          if (setCameraModel(value)) {
+            cameraModelFound = true;
+          } else {
+            Serial.printf("WARN: invalid camera_model '%s'; using %s\n",
+                          value, cameraModel);
+          }
         }
       }
     }
@@ -361,6 +402,17 @@ void loadSdConfiguration() {
       Serial.println("WARN: could not add display_mode to config file");
     }
   }
+  if (!cameraModelFound) {
+    File configUpdate = SD.open(configPath, FILE_APPEND);
+    if (configUpdate) {
+      configUpdate.printf("# Camera module: auto, gc2145, or ov2640.\n");
+      configUpdate.printf("camera_model=%s\n", cameraModel);
+      configUpdate.close();
+      Serial.println("Added camera_model to /doorcam/config.txt");
+    } else {
+      Serial.println("WARN: could not add camera_model to config file");
+    }
+  }
 
   Serial.printf("Motion sensitivity%s: %d (higher is less sensitive)\n",
                 found ? "" : " default", motionSensitivity);
@@ -369,6 +421,7 @@ void loadSdConfiguration() {
   Serial.printf("Global light rejection: %d%%\n",
                 globalLightRejectionPercent);
   Serial.printf("Display mode: %s\n", displayFitMode ? "fit" : "crop");
+  Serial.printf("Camera model request: %s\n", cameraModel);
 }
 
 void ensureNextEventNumber() {
@@ -766,6 +819,11 @@ void setup() {
   Serial.begin(115200);
   Serial.println();
   Serial.println("ESP32-S3 Elecrow doorcam");
+  if (!setCameraModel(DOORCAM_CAMERA_MODEL)) {
+    Serial.printf("WARN: invalid compiled camera model '%s'; using auto\n",
+                  DOORCAM_CAMERA_MODEL);
+    setCameraModel("auto");
+  }
 
   if (!psramInit() || psramFound() == 0) {
     Serial.println("ERROR: PSRAM unavailable");
