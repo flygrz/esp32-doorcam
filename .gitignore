@@ -3,3 +3,11 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+firmware/doorcam/app_config.h
+secrets.ini
+*.bin
+*.elf
+*.map
+*.log
+__pycache__/
+*.pyc
