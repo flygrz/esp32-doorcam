@@ -253,7 +253,21 @@ not pin edits scattered through firmware.
 
 ### Phase 8: Reliability and deployment
 
-Phase status: **not started; foundations only**.
+Phase status: **partial; OTA foundation implemented**.
+
+- [x] Pull OTA updater using the existing A/B 6.25 MB app slots.
+- [x] Pi-hosted authenticated firmware manifest/binary service.
+- [x] Version, byte-size, and SHA-256 validation before slot activation.
+- [x] Updates deferred while recording is active.
+- [x] Startup validation and rollback cancellation for a pending OTA image.
+- [ ] HTTPS/pinned certificate for transport authentication.
+- [ ] End-to-end bad-image and rollback fault-injection tests.
+
+Deployment evidence: the OTA-capable firmware uses about 1.22 MB, the Pi
+serves an authenticated manifest and binary, valid credentials return HTTP 200,
+unauthenticated access returns HTTP 401, and a release 0.1.1 package was
+published. The initial USB bootstrap firmware was installed; a complete
+manifest-driven slot switch still needs a clean idle boot for final observation.
 
 - Provisioning procedure that never commits Wi-Fi/Samba/receiver secrets.
 - Watchdog, brownout reason, storage health, and reboot telemetry in logs.
@@ -270,6 +284,12 @@ Phase status: **not started; foundations only**.
   Missing keys are appended during boot and invalid values fall back to
   compiled defaults.
 - `secrets.ini` remains a placeholder; no build-time import is currently wired.
+
+Build-time OTA settings:
+
+- `DOORCAM_FIRMWARE_VERSION`;
+- `DOORCAM_OTA_PORT`;
+- `DOORCAM_OTA_CHECK_INTERVAL_MS`.
 
 Implemented runtime settings:
 

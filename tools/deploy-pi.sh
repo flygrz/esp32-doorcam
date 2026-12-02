@@ -15,7 +15,9 @@ chown root:pi /etc/esp32-doorcam/token
 chmod 640 /etc/esp32-doorcam/token
 install -m 600 /tmp/cifs.creds /etc/esp32-doorcam/cifs.creds
 
-install -d -o pi -g pi -m 755 /var/lib/esp32-doorcam/incoming
+install -d -o pi -g pi -m 755 \
+  /var/lib/esp32-doorcam/incoming \
+  /var/lib/esp32-doorcam/firmware
 install -d -m 755 /mnt/nas-multimedia
 
 sed -i '\# /mnt/nas-multimedia #d' /etc/fstab

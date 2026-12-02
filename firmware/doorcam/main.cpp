@@ -10,6 +10,7 @@
 #include "board_display.h"
 #include "elecrow_aw9523.h"
 #include "mjpeg_avi_writer.h"
+#include "ota_updater.h"
 #include "upload_client.h"
 
 #if __has_include("app_config.h")
@@ -48,6 +49,9 @@
 #endif
 #ifndef DOORCAM_RECEIVER_PORT
 #define DOORCAM_RECEIVER_PORT 23456
+#endif
+#ifndef DOORCAM_OTA_PORT
+#define DOORCAM_OTA_PORT 23500
 #endif
 #ifndef DOORCAM_DEVICE_ID
 #define DOORCAM_DEVICE_ID "doorcam-01"
@@ -865,6 +869,9 @@ void setup() {
                     DOORCAM_WIFI_PASSWORD, DOORCAM_RECEIVER_HOST,
                     DOORCAM_RECEIVER_PORT, DOORCAM_DEVICE_ID,
                     DOORCAM_DEVICE_TOKEN);
+  startOtaUpdater(&motionActive, DOORCAM_UPLOAD_ENABLED, DOORCAM_WIFI_SSID,
+                  DOORCAM_WIFI_PASSWORD, DOORCAM_RECEIVER_HOST,
+                  DOORCAM_OTA_PORT, DOORCAM_DEVICE_TOKEN);
   Serial.println("Display starts off; touch or motion will enable it");
 }
 

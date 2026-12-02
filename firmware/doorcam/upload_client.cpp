@@ -84,7 +84,14 @@ bool sendFile(const String &path) {
   }
 
   const String sent = path + ".uploaded";
-  SD.rename(path, sent);
+  if (SD.exists(sent)) {
+    SD.remove(sent);
+  }
+  if (!SD.rename(path, sent)) {
+    Serial.printf("Upload: could not retire %s after acknowledgement\n",
+                  path.c_str());
+    return false;
+  }
   Serial.printf("Upload confirmed: %s\n", path.c_str());
   return true;
 }

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def receive_exact(connection: socket.socket, size: int, destination) -> bytes:
@@ -145,6 +146,39 @@ def processor(staging: pathlib.Path, smb_output: pathlib.Path) -> None:
         time.sleep(5)
 
 
+def start_firmware_server(directory: pathlib.Path, token: str, port: int) -> None:
+    class FirmwareHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.headers.get("Authorization") != f"Bearer {token}":
+                self.send_error(401)
+                return
+            if self.path not in ("/firmware/manifest.txt",
+                                 "/firmware/firmware.bin"):
+                self.send_error(404)
+                return
+            path = directory / pathlib.Path(self.path).name
+            if not path.is_file():
+                self.send_error(404)
+                return
+            size = path.stat().st_size
+            self.send_response(200)
+            self.send_header("Content-Length", str(size))
+            self.send_header(
+                "Content-Type",
+                "text/plain" if path.suffix == ".txt" else
+                "application/octet-stream",
+            )
+            self.end_headers()
+            with path.open("rb") as source:
+                self.wfile.write(source.read())
+
+        def log_message(self, fmt: str, *args) -> None:
+            return
+
+    server = ThreadingHTTPServer(("0.0.0.0", port), FirmwareHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", default="0.0.0.0")
@@ -154,12 +188,15 @@ def main() -> None:
     token_group.add_argument("--token-file", type=pathlib.Path)
     parser.add_argument("--staging", type=pathlib.Path, required=True)
     parser.add_argument("--smb-output", type=pathlib.Path, required=True)
+    parser.add_argument("--firmware-dir", type=pathlib.Path, required=True)
+    parser.add_argument("--ota-port", type=int, default=23500)
     arguments = parser.parse_args()
     token = arguments.token
     if arguments.token_file is not None:
         token = arguments.token_file.read_text(encoding="utf-8").strip()
 
     arguments.staging.mkdir(parents=True, exist_ok=True)
+    arguments.firmware_dir.mkdir(parents=True, exist_ok=True)
     if not arguments.smb_output.is_dir():
         parser.error(f"SMB output is not mounted: {arguments.smb_output}")
 
@@ -169,6 +206,7 @@ def main() -> None:
         daemon=True,
     )
     thread.start()
+    start_firmware_server(arguments.firmware_dir, token, arguments.ota_port)
 
     with socket.socket() as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

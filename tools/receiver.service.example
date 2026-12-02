@@ -7,7 +7,7 @@ RequiresMountsFor=/mnt/nas-multimedia/raspicam
 [Service]
 Type=simple
 User=pi
-ExecStart=/usr/bin/python3 /opt/esp32-doorcam/tools/receiver.py --token-file /etc/esp32-doorcam/token --staging /var/lib/esp32-doorcam/incoming --smb-output /mnt/nas-multimedia/raspicam
+ExecStart=/usr/bin/python3 /opt/esp32-doorcam/tools/receiver.py --token-file /etc/esp32-doorcam/token --staging /var/lib/esp32-doorcam/incoming --smb-output /mnt/nas-multimedia/raspicam --firmware-dir /var/lib/esp32-doorcam/firmware
 ProtectSystem=full
 ReadWritePaths=/var/lib/esp32-doorcam /mnt/nas-multimedia/raspicam
 Restart=always

@@ -132,6 +132,32 @@ install [tools/receiver.service.example](tools/receiver.service.example)
 manually. Credentials belong only in `/etc/esp32-doorcam/token` and
 `/etc/esp32-doorcam/cifs.creds`, never in Git.
 
+## OTA firmware updates
+
+The 16 MB partition table already provides two 6.25 MB application slots. The
+current firmware is roughly 1.22 MB, leaving more than 5 MB headroom per slot.
+The ESP remains client-only; `rpitouch` serves firmware on port `23500`.
+
+Build and package an OTA release:
+
+```sh
+pio run -e doorcam
+python3 tools/prepare_ota.py .pio/build/doorcam/firmware.bin 0.2.0 \
+  --output /tmp/doorcam-ota
+```
+
+Copy `manifest.txt` and `firmware.bin` into the Pi directory configured for
+`--firmware-dir` (currently `/var/lib/esp32-doorcam/firmware`). The ESP checks at
+boot and every six hours, but only while no recording is active. It uses the
+same private bearer token as event uploads, verifies the configured size and
+SHA-256, writes to the inactive app slot, and restarts.
+
+The first OTA-capable image must be installed once over USB. Subsequent images
+use OTA. Failed writes are aborted; the ESP marks a newly booted image valid
+after startup and the A/B layout provides rollback recovery. OTA currently uses
+authenticated plain HTTP on the trusted LAN. Use HTTPS with a pinned CA/server
+certificate before exposing the update path beyond that network.
+
 ## Safety and privacy
 
 This is an entrance-monitoring device. Restrict access to the camera, Pi
