@@ -1,5 +1,8 @@
 [Unit]
 Description=ESP32 doorcam upload receiver
+# Deployment-specific paths. If the Samba mount/share name differs, change the
+# escaped .mount dependency here together with RequiresMountsFor, ExecStart,
+# and ReadWritePaths. Keep them aligned with deploy-pi.sh and /etc/fstab.
 After=network-online.target mnt-nas\x2dmultimedia.mount
 Wants=network-online.target
 RequiresMountsFor=/mnt/nas-multimedia/raspicam
@@ -7,6 +10,7 @@ RequiresMountsFor=/mnt/nas-multimedia/raspicam
 [Service]
 Type=simple
 User=pi
+# Replace /mnt/nas-multimedia/raspicam when another share is used.
 ExecStart=/usr/bin/python3 /opt/esp32-doorcam/tools/receiver.py --token-file /etc/esp32-doorcam/token --staging /var/lib/esp32-doorcam/incoming --smb-output /mnt/nas-multimedia/raspicam --firmware-dir /var/lib/esp32-doorcam/firmware
 ProtectSystem=full
 ReadWritePaths=/var/lib/esp32-doorcam /mnt/nas-multimedia/raspicam
