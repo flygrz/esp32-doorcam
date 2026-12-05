@@ -158,6 +158,32 @@ after startup and the A/B layout provides rollback recovery. OTA currently uses
 authenticated plain HTTP on the trusted LAN. Use HTTPS with a pinned CA/server
 certificate before exposing the update path beyond that network.
 
+## Remote diagnostics
+
+Remote logging is disabled by default and persisted in `/doorcam/config.txt`:
+
+```ini
+remote_logging=0
+```
+
+To toggle it remotely, write
+`/var/lib/esp32-doorcam/remote-diagnostics/control/doorcam-01.txt` on the Pi:
+
+```ini
+remote_logging=1
+```
+
+The ESP polls the control file every 30 seconds and persists a changed value to
+the SD card. While enabled, it uploads periodic boot/Wi-Fi/heap/PSRAM snapshots
+and diagnostic events to:
+
+```text
+/var/lib/esp32-doorcam/remote-diagnostics/logs/doorcam-01.log
+```
+
+Set the control value back to `0` to disable it remotely. Logging pauses during
+active recording to avoid competing with camera and SD writes.
+
 ## Safety and privacy
 
 This is an entrance-monitoring device. Restrict access to the camera, Pi

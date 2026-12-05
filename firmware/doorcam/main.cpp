@@ -11,6 +11,7 @@
 #include "elecrow_aw9523.h"
 #include "mjpeg_avi_writer.h"
 #include "ota_updater.h"
+#include "remote_diagnostics.h"
 #include "upload_client.h"
 
 #if __has_include("app_config.h")
@@ -105,6 +106,7 @@ int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
 uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
 int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
 bool displayFitMode = false;
+bool remoteLogging = false;
 char cameraModel[8] = {};
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
@@ -247,6 +249,8 @@ void loadSdConfiguration() {
     config.printf("display_mode=%s\n", displayFitMode ? "fit" : "crop");
     config.printf("# Camera module: auto, gc2145, or ov2640.\n");
     config.printf("camera_model=%s\n", cameraModel);
+    config.printf("# Upload periodic remote diagnostics to the Pi.\n");
+    config.printf("remote_logging=%d\n", remoteLogging ? 1 : 0);
     config.flush();
     config.close();
     Serial.println("Created /doorcam/config.txt with default motion sensitivity");
@@ -271,6 +275,7 @@ void loadSdConfiguration() {
   bool lightRejectionFound = false;
   bool displayModeFound = false;
   bool cameraModelFound = false;
+  bool remoteLoggingFound = false;
   char *line = contents;
   while (line < contents + bytes) {
     char *end = strpbrk(line, "\r\n");
@@ -351,6 +356,9 @@ void loadSdConfiguration() {
             Serial.printf("WARN: invalid camera_model '%s'; using %s\n",
                           value, cameraModel);
           }
+        } else if (strcmp(line, "remote_logging") == 0) {
+          remoteLogging = strtol(value, nullptr, 10) != 0;
+          remoteLoggingFound = true;
         }
       }
     }
@@ -416,6 +424,16 @@ void loadSdConfiguration() {
     } else {
       Serial.println("WARN: could not add camera_model to config file");
     }
+    if (!remoteLoggingFound) {
+      File configUpdate = SD.open(configPath, FILE_APPEND);
+      if (configUpdate) {
+        configUpdate.printf(
+            "# Upload periodic remote diagnostics to the Pi.\n");
+        configUpdate.printf("remote_logging=%d\n", remoteLogging ? 1 : 0);
+        configUpdate.close();
+        Serial.println("Added remote_logging to /doorcam/config.txt");
+      }
+    }
   }
 
   Serial.printf("Motion sensitivity%s: %d (higher is less sensitive)\n",
@@ -426,6 +444,7 @@ void loadSdConfiguration() {
                 globalLightRejectionPercent);
   Serial.printf("Display mode: %s\n", displayFitMode ? "fit" : "crop");
   Serial.printf("Camera model request: %s\n", cameraModel);
+  Serial.printf("Remote logging: %s\n", remoteLogging ? "enabled" : "disabled");
 }
 
 void ensureNextEventNumber() {
@@ -872,6 +891,10 @@ void setup() {
   startOtaUpdater(&motionActive, DOORCAM_UPLOAD_ENABLED, DOORCAM_WIFI_SSID,
                   DOORCAM_WIFI_PASSWORD, DOORCAM_RECEIVER_HOST,
                   DOORCAM_OTA_PORT, DOORCAM_DEVICE_TOKEN);
+  startRemoteDiagnostics(&motionActive, &remoteLogging, DOORCAM_UPLOAD_ENABLED,
+                         DOORCAM_RECEIVER_HOST, DOORCAM_OTA_PORT,
+                         DOORCAM_DEVICE_ID, DOORCAM_DEVICE_TOKEN);
+  remoteDiagnostic("INFO", "doorcam boot complete");
   Serial.println("Display starts off; touch or motion will enable it");
 }
 

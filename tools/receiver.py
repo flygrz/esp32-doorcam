@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 
 def receive_exact(connection: socket.socket, size: int, destination) -> bytes:
@@ -146,17 +147,36 @@ def processor(staging: pathlib.Path, smb_output: pathlib.Path) -> None:
         time.sleep(5)
 
 
-def start_firmware_server(directory: pathlib.Path, token: str, port: int) -> None:
+def start_firmware_server(directory: pathlib.Path, control: pathlib.Path,
+                          logs: pathlib.Path, token: str, port: int) -> None:
+    control.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(parents=True, exist_ok=True)
+
     class FirmwareHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.headers.get("Authorization") != f"Bearer {token}":
                 self.send_error(401)
                 return
-            if self.path not in ("/firmware/manifest.txt",
-                                 "/firmware/firmware.bin"):
+            parsed = urlparse(self.path)
+            if parsed.path == "/diagnostics/config":
+                device = parse_qs(parsed.query).get("device", [""])[0]
+                if pathlib.Path(device).name != device or not device:
+                    self.send_error(400)
+                    return
+                control_file = control / f"{device}.txt"
+                body = (control_file.read_text(encoding="utf-8")
+                        if control_file.exists() else "remote_logging=0\n")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body.encode())))
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(body.encode())
+                return
+            if parsed.path not in ("/firmware/manifest.txt",
+                                   "/firmware/firmware.bin"):
                 self.send_error(404)
                 return
-            path = directory / pathlib.Path(self.path).name
+            path = directory / pathlib.Path(parsed.path).name
             if not path.is_file():
                 self.send_error(404)
                 return
@@ -171,6 +191,37 @@ def start_firmware_server(directory: pathlib.Path, token: str, port: int) -> Non
             self.end_headers()
             with path.open("rb") as source:
                 self.wfile.write(source.read())
+
+        def do_POST(self) -> None:
+            if self.headers.get("Authorization") != f"Bearer {token}":
+                self.send_error(401)
+                return
+            parsed = urlparse(self.path)
+            if parsed.path != "/diagnostics/log":
+                self.send_error(404)
+                return
+            device = parse_qs(parsed.query).get("device", [""])[0]
+            if pathlib.Path(device).name != device or not device:
+                self.send_error(400)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self.send_error(400)
+                return
+            if length <= 0 or length > 65536:
+                self.send_error(413)
+                return
+            body = self.rfile.read(length).decode("utf-8", "replace")
+            device_log = logs / f"{device}.log"
+            with device_log.open("a", encoding="utf-8") as output:
+                output.write(
+                    f"=== {time.strftime('%Y-%m-%dT%H:%M:%S%z')} ===\n"
+                )
+                output.write(body)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def log_message(self, fmt: str, *args) -> None:
             return
@@ -206,7 +257,14 @@ def main() -> None:
         daemon=True,
     )
     thread.start()
-    start_firmware_server(arguments.firmware_dir, token, arguments.ota_port)
+    diagnostics_root = arguments.staging.parent / "remote-diagnostics"
+    start_firmware_server(
+        arguments.firmware_dir,
+        diagnostics_root / "control",
+        diagnostics_root / "logs",
+        token,
+        arguments.ota_port,
+    )
 
     with socket.socket() as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

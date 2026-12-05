@@ -260,6 +260,9 @@ Phase status: **partial; OTA foundation implemented**.
 - [x] Version, byte-size, and SHA-256 validation before slot activation.
 - [x] Updates deferred while recording is active.
 - [x] Startup validation and rollback cancellation for a pending OTA image.
+- [x] Remote diagnostics control polling with persisted SD enable/disable.
+- [x] Authenticated periodic diagnostic log upload to the Pi.
+- [ ] Remote diagnostics end-to-end validation across reboot.
 - [ ] HTTPS/pinned certificate for transport authentication.
 - [ ] End-to-end bad-image and rollback fault-injection tests.
 
@@ -290,6 +293,8 @@ Build-time OTA settings:
 - `DOORCAM_FIRMWARE_VERSION`;
 - `DOORCAM_OTA_PORT`;
 - `DOORCAM_OTA_CHECK_INTERVAL_MS`.
+- `DOORCAM_REMOTE_LOG_INTERVAL_MS`;
+- `DOORCAM_REMOTE_CONTROL_INTERVAL_MS`.
 
 Implemented runtime settings:
 
@@ -298,6 +303,7 @@ Implemented runtime settings:
 - `global_light_rejection_percent`;
 - `display_mode` (`crop` or `fit`).
 - `camera_model` (`auto`, `gc2145`, or `ov2640`).
+- `remote_logging` (`0` or `1`).
 
 Open configuration work includes ROI, frame size/quality, display brightness,
 storage retention, event limits, and runtime Wi-Fi/receiver provisioning.
