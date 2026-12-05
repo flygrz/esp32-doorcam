@@ -1,5 +1,7 @@
 # ESP32 Doorcam
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Firmware and Raspberry Pi companion plan for the Elecrow ESP32-S3 AI camera
 board. The camera acts as a local, headless door camera: motion wakes the
 display, recordings are spooled to SD, and completed events are uploaded to a
@@ -113,10 +115,11 @@ Set `DOORCAM_UPLOAD_ENABLED` to `1` and provide Wi-Fi, receiver host, and token
 values to send finalized files to the Pi. The ESP32 is a client and does not
 host a web server.
 
-The deployment target is `rpitouch` at `192.168.0.86`. It receives on port
-`23456`, verifies SHA-256, stages complete events, remuxes with FFmpeg, and
-publishes directly under a daily folder such as
-`\\NAS08B21D\Multimedia\raspicam\20261122`.
+The deployment receiver listens on TCP port `23456`, verifies SHA-256, stages
+complete events, remuxes with FFmpeg, and publishes directly under a configured
+SMB share in daily folders (`YYYYMMDD`). Hostnames, addresses, share names,
+credentials, and tokens are deployment-specific and must remain in ignored
+local configuration.
 
 The receiver command is:
 
@@ -136,7 +139,8 @@ manually. Credentials belong only in `/etc/esp32-doorcam/token` and
 
 The 16 MB partition table already provides two 6.25 MB application slots. The
 current firmware is roughly 1.22 MB, leaving more than 5 MB headroom per slot.
-The ESP remains client-only; `rpitouch` serves firmware on port `23500`.
+The ESP remains client-only; the configured Raspberry Pi serves firmware on
+port `23500`.
 
 Build and package an OTA release:
 
@@ -220,6 +224,25 @@ This is an entrance-monitoring device. Restrict access to the camera, Pi
 receiver, Samba share, and stored recordings. Audio capture can have stricter
 privacy or legal requirements than video capture; keep it disabled unless it
 is intentional and permitted in the installation location.
+
+## AI assistance and review
+
+Parts of this project's implementation, documentation, and test scaffolding
+were developed with substantial assistance from GitHub Copilot SDK in VS Code.
+AI-generated or AI-assisted code can be incorrect, incomplete, or unsuitable
+for a particular deployment. Changes require human review and hardware testing;
+the repository's tests, OTA validation, and device logs are evidence of those
+checks, not a guarantee of safety or fitness for production use.
+
+The project owner remains responsible for releases and for complying with
+privacy, recording, wireless, surveillance, and other applicable laws.
+
+## License
+
+Original project code is available under the [MIT License](LICENSE). See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependency and upstream
+license information. The MIT grant does not relicense third-party components or
+hardware documentation.
 
 ## Hardware references
 
