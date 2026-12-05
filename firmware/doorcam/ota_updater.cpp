@@ -28,6 +28,7 @@ String serverHost;
 String serverToken;
 uint16_t serverPort = 0;
 bool otaEnabled = false;
+bool otaInProgress = false;
 uint32_t lastCheckAt = 0;
 bool otaLedState = false;
 
@@ -86,11 +87,13 @@ bool parseManifest(const String &body, OtaManifest &manifest) {
 }
 
 bool performUpdate(const OtaManifest &manifest) {
+  otaInProgress = true;
   setOtaLed(true);
   HTTPClient http;
   const String url = "http://" + serverHost + ":" + String(serverPort) +
                      manifest.path;
   if (!http.begin(url)) {
+    otaInProgress = false;
     return false;
   }
   http.addHeader("Authorization", "Bearer " + serverToken);
@@ -103,6 +106,7 @@ bool performUpdate(const OtaManifest &manifest) {
                   length);
     http.end();
     Update.abort();
+    otaInProgress = false;
     return false;
   }
 
@@ -120,6 +124,7 @@ bool performUpdate(const OtaManifest &manifest) {
       mbedtls_sha256_free(&sha256);
       Update.abort();
       http.end();
+      otaInProgress = false;
       return false;
     }
     if (Update.write(buffer, received) != received ||
@@ -127,6 +132,7 @@ bool performUpdate(const OtaManifest &manifest) {
       mbedtls_sha256_free(&sha256);
       Update.abort();
       http.end();
+      otaInProgress = false;
       return false;
     }
     remaining -= received;
@@ -143,6 +149,7 @@ bool performUpdate(const OtaManifest &manifest) {
     Serial.println("OTA: SHA-256 mismatch");
     Update.abort();
     http.end();
+    otaInProgress = false;
     return false;
   }
   blinkOtaLed(60);
@@ -150,7 +157,8 @@ bool performUpdate(const OtaManifest &manifest) {
     Serial.printf("OTA: finalization failed: %s\n",
                   Update.errorString());
     http.end();
-    setOtaLed(true);
+    setOtaLed(false);
+    otaInProgress = false;
     return false;
   }
 
@@ -211,6 +219,10 @@ void otaTask(void *) {
 }
 
 }  // namespace
+
+bool isOtaInProgress() {
+  return otaInProgress;
+}
 
 void startOtaUpdater(bool *isRecording, bool enabled, const char *ssid,
                      const char *password, const char *host, uint16_t port,

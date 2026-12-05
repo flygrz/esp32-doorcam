@@ -194,7 +194,8 @@ active recording to avoid competing with camera and SD writes.
 `/doorcam/diagnostics.log.old` after 256 KiB. This works without Wi-Fi.
 Camera initialization failures are included, and the firmware retries camera
 initialization every five seconds so a reseated/fixed module can recover without
-power cycling.
+power cycling. While the camera probe is failing, the onboard RGB LED blinks
+orange every 500 ms and turns off after recovery.
 
 ## Safety and privacy
 

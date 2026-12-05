@@ -266,6 +266,7 @@ Phase status: **partial; OTA foundation implemented**.
 - [ ] Remote diagnostics end-to-end validation across reboot.
 - [x] SD-local diagnostics log with 256 KiB rotation and offline snapshots.
 - [x] Camera probe failure reporting and five-second re-probe recovery.
+- [x] Orange onboard RGB blink while camera probing is failing.
 
 Current diagnostics evidence: display remained off because the installed
 camera repeatedly returned SCCB probe error `0x105`; Wi-Fi, SD, display

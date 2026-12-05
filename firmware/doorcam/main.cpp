@@ -114,6 +114,8 @@ uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
 uint32_t lastFrameAt = 0;
 uint32_t lastCameraRetryAt = 0;
+uint32_t lastCameraLedToggleAt = 0;
+bool cameraLedOn = false;
 uint32_t eventNumber = 0;
 bool touching = false;
 char audioPath[64] = {};
@@ -934,10 +936,20 @@ void loop() {
   processTouch();
 
   const uint32_t now = millis();
+  if (!cameraReady && !isOtaInProgress() &&
+      now - lastCameraLedToggleAt >= 500) {
+    lastCameraLedToggleAt = now;
+    cameraLedOn = !cameraLedOn;
+    boardIo.setRgb(cameraLedOn ? 0xFF8000 : 0x000000);
+  }
   if (!cameraReady && now - lastCameraRetryAt >= 5000) {
     lastCameraRetryAt = now;
     cameraReady = initializeCamera();
     if (cameraReady) {
+      if (!isOtaInProgress()) {
+        boardIo.setRgb(0x000000);
+      }
+      cameraLedOn = false;
       remoteDiagnostic("INFO", "camera recovered by retry");
     }
   }
