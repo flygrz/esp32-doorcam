@@ -31,7 +31,8 @@ motion_timeout_ms=30000
 global_light_rejection_percent=70
 display_mode=crop
 camera_model=auto
-camera_rotation=180
+camera_rotation=0
+display_rotation=180
 ```
 
 Higher values require a larger luminance change and therefore make detection
@@ -48,9 +49,13 @@ landscape image with black letterboxing.
 `ov2640`. Change it in the SD config, physically fit the matching module, and
 reboot. An explicit model fails camera initialization clearly if the detected
 sensor PID does not match.
-`camera_rotation` accepts `0` or `180`. The current default is `180`; because
-it is applied in the sensor driver, both live display and recorded video are
-rotated without additional CPU copying.
+`camera_rotation` accepts `0` or `180`; when enabled in the sensor, both live
+display and recorded video are rotated. The current default is `0` for
+stability with the OV2640.
+`display_rotation` independently accepts `0` or `180` and only rotates the
+preview buffer, leaving recorded-video orientation unchanged. Its default is
+`180`. Existing configurations containing both values at 180 are migrated to
+camera 180/display 0 to avoid double rotation.
 
 The remaining camera-selection, remuxing, provisioning, and hardening work is
 tracked in [the implementation plan](docs/PLAN.md).

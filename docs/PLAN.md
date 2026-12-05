@@ -314,6 +314,7 @@ Implemented runtime settings:
 - `display_mode` (`crop` or `fit`).
 - `camera_model` (`auto`, `gc2145`, or `ov2640`).
 - `camera_rotation` (`0` or `180`, applied to capture, preview, and recording).
+- `display_rotation` (`0` or `180`, preview-only panel orientation).
 - `remote_logging` (`0` or `1`).
 - `sd_logging` (`0` or `1`).
 

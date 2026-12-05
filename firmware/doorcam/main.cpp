@@ -106,7 +106,8 @@ int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
 uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
 int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
 bool displayFitMode = false;
-bool cameraRotation180 = true;
+bool displayRotation180 = true;
+bool cameraRotation180 = false;
 bool remoteLogging = false;
 bool sdLogging = true;
 char cameraModel[8] = {};
@@ -254,6 +255,8 @@ void loadSdConfiguration() {
                  globalLightRejectionPercent);
     config.printf("# Preview framing: crop preserves aspect ratio; fit letterboxes.\n");
     config.printf("display_mode=%s\n", displayFitMode ? "fit" : "crop");
+    config.printf("# Display-only orientation: 0 or 180 degrees.\n");
+    config.printf("display_rotation=%d\n", displayRotation180 ? 180 : 0);
     config.printf("# Camera orientation: 0 or 180 degrees.\n");
     config.printf("camera_rotation=%d\n", cameraRotation180 ? 180 : 0);
     config.printf("# Camera module: auto, gc2145, or ov2640.\n");
@@ -285,6 +288,7 @@ void loadSdConfiguration() {
   bool timeoutFound = false;
   bool lightRejectionFound = false;
   bool displayModeFound = false;
+  bool displayRotationFound = false;
   bool cameraRotationFound = false;
   bool cameraModelFound = false;
   bool remoteLoggingFound = false;
@@ -378,6 +382,15 @@ void loadSdConfiguration() {
             Serial.printf("WARN: invalid camera_rotation '%s'; using %d\n",
                           value, cameraRotation180 ? 180 : 0);
           }
+        } else if (strcmp(line, "display_rotation") == 0) {
+          const long rotation = strtol(value, nullptr, 10);
+          if (rotation == 0 || rotation == 180) {
+            displayRotation180 = rotation == 180;
+            displayRotationFound = true;
+          } else {
+            Serial.printf("WARN: invalid display_rotation '%s'; using %d\n",
+                          value, displayRotation180 ? 180 : 0);
+          }
         } else if (strcmp(line, "remote_logging") == 0) {
           remoteLogging = strtol(value, nullptr, 10) != 0;
           remoteLoggingFound = true;
@@ -438,6 +451,16 @@ void loadSdConfiguration() {
     } else {
       Serial.println("WARN: could not add display_mode to config file");
     }
+    if (!displayRotationFound) {
+      File configUpdate = SD.open(configPath, FILE_APPEND);
+      if (configUpdate) {
+        configUpdate.printf("# Display-only orientation: 0 or 180 degrees.\n");
+        configUpdate.printf("display_rotation=%d\n",
+                            displayRotation180 ? 180 : 0);
+        configUpdate.close();
+        Serial.println("Added display_rotation to /doorcam/config.txt");
+      }
+    }
     if (!cameraRotationFound) {
       File configUpdate = SD.open(configPath, FILE_APPEND);
       if (configUpdate) {
@@ -446,6 +469,17 @@ void loadSdConfiguration() {
                             cameraRotation180 ? 180 : 0);
         configUpdate.close();
         Serial.println("Added camera_rotation to /doorcam/config.txt");
+      }
+      if (cameraRotation180 && displayRotation180) {
+        displayRotation180 = false;
+        File configUpdate = SD.open(configPath, FILE_APPEND);
+        if (configUpdate) {
+          configUpdate.printf("# Avoid double 180 rotation during migration.\n");
+          configUpdate.printf("display_rotation=0\n");
+          configUpdate.close();
+        }
+        Serial.println(
+            "Migrated rotation defaults to camera=180, display=0");
       }
     }
   }
@@ -487,6 +521,7 @@ void loadSdConfiguration() {
   Serial.printf("Global light rejection: %d%%\n",
                 globalLightRejectionPercent);
   Serial.printf("Display mode: %s\n", displayFitMode ? "fit" : "crop");
+  Serial.printf("Display rotation: %d\n", displayRotation180 ? 180 : 0);
   Serial.printf("Camera rotation: %d\n", cameraRotation180 ? 180 : 0);
   Serial.printf("Camera model request: %s\n", cameraModel);
   Serial.printf("Remote logging: %s\n", remoteLogging ? "enabled" : "disabled");
@@ -801,6 +836,15 @@ void drawCameraFrame(const camera_fb_t *frame) {
         displayBuffer[y * kDisplayWidth + x] =
             source[sourceY * kFrameWidth + sourceX];
       }
+    }
+  }
+
+  if (displayRotation180) {
+    for (int i = 0; i < (kDisplayWidth * kDisplayHeight) / 2; ++i) {
+      const int opposite = kDisplayWidth * kDisplayHeight - 1 - i;
+      const uint16_t pixel = displayBuffer[i];
+      displayBuffer[i] = displayBuffer[opposite];
+      displayBuffer[opposite] = pixel;
     }
   }
 
