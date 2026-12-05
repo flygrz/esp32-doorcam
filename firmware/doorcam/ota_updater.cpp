@@ -8,6 +8,10 @@
 #include <mbedtls/sha256.h>
 #include "elecrow_aw9523.h"
 
+#if __has_include("app_config.h")
+#include "app_config.h"
+#endif
+
 #ifndef DOORCAM_FIRMWARE_VERSION
 #define DOORCAM_FIRMWARE_VERSION "0.1.0"
 #endif

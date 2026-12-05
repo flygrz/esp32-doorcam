@@ -5,12 +5,20 @@
 #include <SD.h>
 #include <WiFi.h>
 
+#if __has_include("app_config.h")
+#include "app_config.h"
+#endif
+
 #ifndef DOORCAM_REMOTE_LOG_INTERVAL_MS
 #define DOORCAM_REMOTE_LOG_INTERVAL_MS 30000UL
 #endif
 
 #ifndef DOORCAM_REMOTE_CONTROL_INTERVAL_MS
 #define DOORCAM_REMOTE_CONTROL_INTERVAL_MS 30000UL
+#endif
+
+#ifndef DOORCAM_SD_LOG_INTERVAL_MS
+#define DOORCAM_SD_LOG_INTERVAL_MS 30000UL
 #endif
 
 #ifndef DOORCAM_FIRMWARE_VERSION
@@ -20,7 +28,10 @@
 namespace {
 
 constexpr size_t kRingLimit = 8192;
+constexpr size_t kSdLogLimit = 256 * 1024;
 constexpr char kConfigPath[] = "/doorcam/config.txt";
+constexpr char kSdLogPath[] = "/doorcam/diagnostics.log";
+constexpr char kOldSdLogPath[] = "/doorcam/diagnostics.log.old";
 
 bool volatile *recordingActive = nullptr;
 bool *displayActive = nullptr;
@@ -30,14 +41,17 @@ bool *motionReady = nullptr;
 uint16_t *motionScore = nullptr;
 uint32_t *lastCameraFrame = nullptr;
 bool *remoteLoggingEnabled = nullptr;
+bool *sdLoggingEnabled = nullptr;
 String serverHost;
 String serverDevice;
 String serverToken;
 uint16_t serverPort = 0;
 SemaphoreHandle_t logMutex = nullptr;
 String pendingLogs;
+String pendingSdLogs;
 uint32_t lastPostAt = 0;
 uint32_t lastControlAt = 0;
+uint32_t lastSdWriteAt = 0;
 
 bool persistRemoteLogging(bool enabled) {
   File config = SD.open(kConfigPath, FILE_READ);
@@ -98,14 +112,8 @@ bool fetchRemoteSetting(bool &enabled) {
   return true;
 }
 
-bool postLogs() {
-  String body;
-  xSemaphoreTake(logMutex, portMAX_DELAY);
-  body = pendingLogs;
-  pendingLogs.clear();
-  xSemaphoreGive(logMutex);
-  if (body.isEmpty()) {
-    body = String("INFO boot=") + millis() +
+String snapshotLine() {
+  return String("INFO boot=") + millis() +
            " uptime_ms version=" + DOORCAM_FIRMWARE_VERSION +
            " heap=" + ESP.getFreeHeap() +
            " psram=" + ESP.getFreePsram() +
@@ -123,6 +131,16 @@ bool postLogs() {
            " frame_age_ms=" +
            (lastCameraFrame != nullptr ? millis() - *lastCameraFrame : 0) +
            "\n";
+}
+
+bool postLogs() {
+  String body;
+  xSemaphoreTake(logMutex, portMAX_DELAY);
+  body = pendingLogs;
+  pendingLogs.clear();
+  xSemaphoreGive(logMutex);
+  if (body.isEmpty()) {
+    body = snapshotLine();
   }
 
   HTTPClient http;
@@ -139,10 +157,60 @@ bool postLogs() {
   return status == HTTP_CODE_OK;
 }
 
+bool rotateSdLogIfNeeded() {
+  File current = SD.open(kSdLogPath, FILE_READ);
+  if (!current) {
+    return true;
+  }
+  const bool mustRotate = current.size() >= kSdLogLimit;
+  current.close();
+  if (!mustRotate) {
+    return true;
+  }
+  if (SD.exists(kOldSdLogPath)) {
+    SD.remove(kOldSdLogPath);
+  }
+  return SD.rename(kSdLogPath, kOldSdLogPath);
+}
+
+void flushSdLogs() {
+  if (sdLoggingEnabled == nullptr || !*sdLoggingEnabled) {
+    return;
+  }
+
+  String body;
+  xSemaphoreTake(logMutex, portMAX_DELAY);
+  body = pendingSdLogs;
+  pendingSdLogs.clear();
+  xSemaphoreGive(logMutex);
+  if (body.isEmpty()) {
+    body = snapshotLine();
+  }
+  if (!rotateSdLogIfNeeded()) {
+    Serial.println("WARN: could not rotate SD diagnostics log");
+    return;
+  }
+  File log = SD.open(
+      kSdLogPath, SD.exists(kSdLogPath) ? FILE_APPEND : FILE_WRITE);
+  if (!log) {
+    Serial.println("WARN: could not open SD diagnostics log");
+    return;
+  }
+  if (log.print(body) != body.length()) {
+    Serial.println("WARN: SD diagnostics log write failed");
+  }
+  log.close();
+}
+
 void diagnosticsTask(void *) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
     if (WiFi.status() != WL_CONNECTED || recordingActive == nullptr) {
+      if (recordingActive != nullptr && !*recordingActive &&
+          millis() - lastSdWriteAt >= DOORCAM_SD_LOG_INTERVAL_MS) {
+        lastSdWriteAt = millis();
+        flushSdLogs();
+      }
       continue;
     }
 
@@ -166,37 +234,50 @@ void diagnosticsTask(void *) {
       lastPostAt = now;
       postLogs();
     }
+    if (*recordingActive == false &&
+        now - lastSdWriteAt >= DOORCAM_SD_LOG_INTERVAL_MS) {
+      lastSdWriteAt = now;
+      flushSdLogs();
+    }
   }
 }
 
 }  // namespace
 
 void remoteDiagnostic(const char *level, const char *message) {
-  if (remoteLoggingEnabled == nullptr || !*remoteLoggingEnabled ||
-      logMutex == nullptr) {
+  if (logMutex == nullptr) {
     return;
   }
   xSemaphoreTake(logMutex, portMAX_DELAY);
-  pendingLogs += String(level) + " " + String(millis()) + " " + message + "\n";
-  if (pendingLogs.length() > kRingLimit) {
-    pendingLogs = pendingLogs.substring(pendingLogs.length() - kRingLimit);
+  const String entry =
+      String(level) + " " + String(millis()) + " " + message + "\n";
+  if (remoteLoggingEnabled != nullptr && *remoteLoggingEnabled) {
+    pendingLogs += entry;
+    if (pendingLogs.length() > kRingLimit) {
+      pendingLogs = pendingLogs.substring(pendingLogs.length() - kRingLimit);
+    }
+  }
+  if (sdLoggingEnabled != nullptr && *sdLoggingEnabled) {
+    pendingSdLogs += entry;
+    if (pendingSdLogs.length() > kRingLimit) {
+      pendingSdLogs =
+          pendingSdLogs.substring(pendingSdLogs.length() - kRingLimit);
+    }
   }
   xSemaphoreGive(logMutex);
 }
 
 void startRemoteDiagnostics(bool *isRecording, bool *enabled, bool available,
+                            bool *sdEnabled,
                             const char *host, uint16_t port,
                             const char *device, const char *token,
                             bool *displayState, bool *cameraState,
                             bool *sdState, bool *motionState,
                             uint16_t *currentMotionScore,
                             uint32_t *lastFrame) {
-  if (!available || host[0] == '\0' || token[0] == '\0') {
-    Serial.println("Remote diagnostics unavailable");
-    return;
-  }
   recordingActive = reinterpret_cast<bool volatile *>(isRecording);
   remoteLoggingEnabled = enabled;
+  sdLoggingEnabled = sdEnabled;
   displayActive = displayState;
   cameraActive = cameraState;
   sdActive = sdState;
@@ -211,6 +292,8 @@ void startRemoteDiagnostics(bool *isRecording, bool *enabled, bool available,
   remoteDiagnostic("INFO", "remote diagnostics task started");
   xTaskCreatePinnedToCore(diagnosticsTask, "diagnostics", 12288,
                           nullptr, 1, nullptr, 1);
-  Serial.printf("Remote diagnostics: %s\n",
-                enabled && *enabled ? "enabled" : "disabled (remote-controlled)");
+  Serial.printf("Remote diagnostics: %s; SD logging: %s\n",
+                available && enabled && *enabled ? "enabled" :
+                "disabled (remote-controlled)",
+                sdEnabled && *sdEnabled ? "enabled" : "disabled");
 }

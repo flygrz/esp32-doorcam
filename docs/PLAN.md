@@ -264,6 +264,14 @@ Phase status: **partial; OTA foundation implemented**.
 - [x] Remote diagnostics control polling with persisted SD enable/disable.
 - [x] Authenticated periodic diagnostic log upload to the Pi.
 - [ ] Remote diagnostics end-to-end validation across reboot.
+- [x] SD-local diagnostics log with 256 KiB rotation and offline snapshots.
+- [x] Camera probe failure reporting and five-second re-probe recovery.
+
+Current diagnostics evidence: display remained off because the installed
+camera repeatedly returned SCCB probe error `0x105`; Wi-Fi, SD, display
+touch control, and the diagnostic pipeline were healthy. Reseat/replace the
+OV2640 ribbon/module; the firmware will recover automatically once the sensor
+starts answering.
 - [ ] HTTPS/pinned certificate for transport authentication.
 - [ ] End-to-end bad-image and rollback fault-injection tests.
 
@@ -305,6 +313,7 @@ Implemented runtime settings:
 - `display_mode` (`crop` or `fit`).
 - `camera_model` (`auto`, `gc2145`, or `ov2640`).
 - `remote_logging` (`0` or `1`).
+- `sd_logging` (`0` or `1`).
 
 Open configuration work includes ROI, frame size/quality, display brightness,
 storage retention, event limits, and runtime Wi-Fi/receiver provisioning.

@@ -168,6 +168,7 @@ Remote logging is disabled by default and persisted in `/doorcam/config.txt`:
 
 ```ini
 remote_logging=0
+sd_logging=1
 ```
 
 To toggle it remotely, write
@@ -187,6 +188,13 @@ and diagnostic events to:
 
 Set the control value back to `0` to disable it remotely. Logging pauses during
 active recording to avoid competing with camera and SD writes.
+
+`sd_logging=1` writes local diagnostics every 30 seconds to
+`/doorcam/diagnostics.log`, rotating the previous file to
+`/doorcam/diagnostics.log.old` after 256 KiB. This works without Wi-Fi.
+Camera initialization failures are included, and the firmware retries camera
+initialization every five seconds so a reseated/fixed module can recover without
+power cycling.
 
 ## Safety and privacy
 

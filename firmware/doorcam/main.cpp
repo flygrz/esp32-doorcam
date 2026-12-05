@@ -107,11 +107,13 @@ uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
 int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
 bool displayFitMode = false;
 bool remoteLogging = false;
+bool sdLogging = true;
 char cameraModel[8] = {};
 uint16_t warmupFrames = 0;
 uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
 uint32_t lastFrameAt = 0;
+uint32_t lastCameraRetryAt = 0;
 uint32_t eventNumber = 0;
 bool touching = false;
 char audioPath[64] = {};
@@ -163,6 +165,10 @@ bool initializeCamera() {
   esp_err_t result = esp_camera_init(&cameraConfig);
   if (result != ESP_OK) {
     Serial.printf("ERROR: camera init failed: 0x%x\n", result);
+    esp_camera_deinit();
+    char message[64];
+    snprintf(message, sizeof(message), "camera init failed 0x%x", result);
+    remoteDiagnostic("ERROR", message);
     return false;
   }
 
@@ -251,6 +257,8 @@ void loadSdConfiguration() {
     config.printf("camera_model=%s\n", cameraModel);
     config.printf("# Upload periodic remote diagnostics to the Pi.\n");
     config.printf("remote_logging=%d\n", remoteLogging ? 1 : 0);
+    config.printf("# Keep local diagnostics on the SD card.\n");
+    config.printf("sd_logging=%d\n", sdLogging ? 1 : 0);
     config.flush();
     config.close();
     Serial.println("Created /doorcam/config.txt with default motion sensitivity");
@@ -276,6 +284,7 @@ void loadSdConfiguration() {
   bool displayModeFound = false;
   bool cameraModelFound = false;
   bool remoteLoggingFound = false;
+  bool sdLoggingFound = false;
   char *line = contents;
   while (line < contents + bytes) {
     char *end = strpbrk(line, "\r\n");
@@ -359,6 +368,9 @@ void loadSdConfiguration() {
         } else if (strcmp(line, "remote_logging") == 0) {
           remoteLogging = strtol(value, nullptr, 10) != 0;
           remoteLoggingFound = true;
+        } else if (strcmp(line, "sd_logging") == 0) {
+          sdLogging = strtol(value, nullptr, 10) != 0;
+          sdLoggingFound = true;
         }
       }
     }
@@ -434,6 +446,15 @@ void loadSdConfiguration() {
         Serial.println("Added remote_logging to /doorcam/config.txt");
       }
     }
+    if (!sdLoggingFound) {
+      File configUpdate = SD.open(configPath, FILE_APPEND);
+      if (configUpdate) {
+        configUpdate.printf("# Keep local diagnostics on the SD card.\n");
+        configUpdate.printf("sd_logging=%d\n", sdLogging ? 1 : 0);
+        configUpdate.close();
+        Serial.println("Added sd_logging to /doorcam/config.txt");
+      }
+    }
   }
 
   Serial.printf("Motion sensitivity%s: %d (higher is less sensitive)\n",
@@ -445,6 +466,7 @@ void loadSdConfiguration() {
   Serial.printf("Display mode: %s\n", displayFitMode ? "fit" : "crop");
   Serial.printf("Camera model request: %s\n", cameraModel);
   Serial.printf("Remote logging: %s\n", remoteLogging ? "enabled" : "disabled");
+  Serial.printf("SD logging: %s\n", sdLogging ? "enabled" : "disabled");
 }
 
 void ensureNextEventNumber() {
@@ -898,6 +920,7 @@ void setup() {
                   DOORCAM_WIFI_PASSWORD, DOORCAM_RECEIVER_HOST,
                   DOORCAM_OTA_PORT, DOORCAM_DEVICE_TOKEN);
   startRemoteDiagnostics(&motionActive, &remoteLogging, DOORCAM_UPLOAD_ENABLED,
+                         &sdLogging,
                          DOORCAM_RECEIVER_HOST, DOORCAM_OTA_PORT,
                          DOORCAM_DEVICE_ID, DOORCAM_DEVICE_TOKEN,
                          &displayOn, &cameraReady, &sdReady,
@@ -911,6 +934,13 @@ void loop() {
   processTouch();
 
   const uint32_t now = millis();
+  if (!cameraReady && now - lastCameraRetryAt >= 5000) {
+    lastCameraRetryAt = now;
+    cameraReady = initializeCamera();
+    if (cameraReady) {
+      remoteDiagnostic("INFO", "camera recovered by retry");
+    }
+  }
   if (now - lastFrameAt >= DOORCAM_FRAME_INTERVAL_MS) {
     lastFrameAt = now;
     processFrame();
