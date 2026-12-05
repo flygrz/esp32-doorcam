@@ -552,6 +552,9 @@ void setDisplay(bool enabled, const char *reason) {
     display.fillScreen(TFT_BLACK);
     Serial.printf("Display off: %s\n", reason);
   }
+  const String displayMessage =
+      String("display ") + (enabled ? "on: " : "off: ") + reason;
+  remoteDiagnostic(enabled ? "INFO" : "WARN", displayMessage.c_str());
 }
 
 bool decodeMotionFrame(const camera_fb_t *frame) {
@@ -590,6 +593,7 @@ bool detectMotion(const camera_fb_t *frame) {
     if (++warmupFrames >= kWarmupFrames) {
       motionBaselineReady = true;
       Serial.println("Motion detector baseline ready");
+      remoteDiagnostic("INFO", "motion detector baseline ready");
     }
     return false;
   }
@@ -661,6 +665,7 @@ void stopMotionEvent() {
     return;
   }
   motionActive = false;
+  remoteDiagnostic("INFO", "motion event finalized");
   if (recorder.isOpen()) {
     if (recorder.finish()) {
       Serial.printf("Recording finalized: %s (%lu frames)\n",
@@ -791,6 +796,7 @@ void processFrame() {
   if (changedRun >= kMotionDebounceFrames) {
     if (!motionActive) {
       startMotionEvent();
+      remoteDiagnostic("INFO", "motion event started");
     }
     lastMotionAt = now;
     if (!displayOn) {
@@ -893,7 +899,10 @@ void setup() {
                   DOORCAM_OTA_PORT, DOORCAM_DEVICE_TOKEN);
   startRemoteDiagnostics(&motionActive, &remoteLogging, DOORCAM_UPLOAD_ENABLED,
                          DOORCAM_RECEIVER_HOST, DOORCAM_OTA_PORT,
-                         DOORCAM_DEVICE_ID, DOORCAM_DEVICE_TOKEN);
+                         DOORCAM_DEVICE_ID, DOORCAM_DEVICE_TOKEN,
+                         &displayOn, &cameraReady, &sdReady,
+                         &motionBaselineReady, &lastChangedPixels,
+                         &lastFrameAt);
   remoteDiagnostic("INFO", "doorcam boot complete");
   Serial.println("Display starts off; touch or motion will enable it");
 }

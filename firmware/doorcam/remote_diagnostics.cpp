@@ -13,12 +13,22 @@
 #define DOORCAM_REMOTE_CONTROL_INTERVAL_MS 30000UL
 #endif
 
+#ifndef DOORCAM_FIRMWARE_VERSION
+#define DOORCAM_FIRMWARE_VERSION "0.1.0"
+#endif
+
 namespace {
 
 constexpr size_t kRingLimit = 8192;
 constexpr char kConfigPath[] = "/doorcam/config.txt";
 
 bool volatile *recordingActive = nullptr;
+bool *displayActive = nullptr;
+bool *cameraActive = nullptr;
+bool *sdActive = nullptr;
+bool *motionReady = nullptr;
+uint16_t *motionScore = nullptr;
+uint32_t *lastCameraFrame = nullptr;
 bool *remoteLoggingEnabled = nullptr;
 String serverHost;
 String serverDevice;
@@ -96,10 +106,23 @@ bool postLogs() {
   xSemaphoreGive(logMutex);
   if (body.isEmpty()) {
     body = String("INFO boot=") + millis() +
-           " uptime_ms heap=" + ESP.getFreeHeap() +
+           " uptime_ms version=" + DOORCAM_FIRMWARE_VERSION +
+           " heap=" + ESP.getFreeHeap() +
            " psram=" + ESP.getFreePsram() +
            " wifi=" + WiFi.status() +
-           " ip=" + WiFi.localIP().toString() + "\n";
+           " ip=" + WiFi.localIP().toString() +
+           " display=" + (displayActive != nullptr && *displayActive ? 1 : 0) +
+           " camera=" + (cameraActive != nullptr && *cameraActive ? 1 : 0) +
+           " sd=" + (sdActive != nullptr && *sdActive ? 1 : 0) +
+           " motion_ready=" +
+           (motionReady != nullptr && *motionReady ? 1 : 0) +
+           " motion_score=" +
+           (motionScore != nullptr ? *motionScore : 0) +
+           " recording=" +
+           (recordingActive != nullptr && *recordingActive ? 1 : 0) +
+           " frame_age_ms=" +
+           (lastCameraFrame != nullptr ? millis() - *lastCameraFrame : 0) +
+           "\n";
   }
 
   HTTPClient http;
@@ -163,13 +186,23 @@ void remoteDiagnostic(const char *level, const char *message) {
 
 void startRemoteDiagnostics(bool *isRecording, bool *enabled, bool available,
                             const char *host, uint16_t port,
-                            const char *device, const char *token) {
+                            const char *device, const char *token,
+                            bool *displayState, bool *cameraState,
+                            bool *sdState, bool *motionState,
+                            uint16_t *currentMotionScore,
+                            uint32_t *lastFrame) {
   if (!available || host[0] == '\0' || token[0] == '\0') {
     Serial.println("Remote diagnostics unavailable");
     return;
   }
   recordingActive = reinterpret_cast<bool volatile *>(isRecording);
   remoteLoggingEnabled = enabled;
+  displayActive = displayState;
+  cameraActive = cameraState;
+  sdActive = sdState;
+  motionReady = motionState;
+  motionScore = currentMotionScore;
+  lastCameraFrame = lastFrame;
   serverHost = host;
   serverPort = port;
   serverDevice = device;
