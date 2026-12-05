@@ -260,6 +260,7 @@ Phase status: **partial; OTA foundation implemented**.
 - [x] Version, byte-size, and SHA-256 validation before slot activation.
 - [x] Updates deferred while recording is active.
 - [x] Startup validation and rollback cancellation for a pending OTA image.
+- [x] Green onboard RGB LED animation during OTA download and write.
 - [x] Remote diagnostics control polling with persisted SD enable/disable.
 - [x] Authenticated periodic diagnostic log upload to the Pi.
 - [ ] Remote diagnostics end-to-end validation across reboot.

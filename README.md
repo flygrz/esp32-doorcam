@@ -158,6 +158,10 @@ after startup and the A/B layout provides rollback recovery. OTA currently uses
 authenticated plain HTTP on the trusted LAN. Use HTTPS with a pinned CA/server
 certificate before exposing the update path beyond that network.
 
+During an OTA download, the onboard RGB LED blinks green. It switches off on
+failure and remains solid green briefly immediately before the successful
+restart.
+
 ## Remote diagnostics
 
 Remote logging is disabled by default and persisted in `/doorcam/config.txt`:

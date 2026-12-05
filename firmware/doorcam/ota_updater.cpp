@@ -6,6 +6,7 @@
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 #include <mbedtls/sha256.h>
+#include "elecrow_aw9523.h"
 
 #ifndef DOORCAM_FIRMWARE_VERSION
 #define DOORCAM_FIRMWARE_VERSION "0.1.0"
@@ -24,6 +25,17 @@ String serverToken;
 uint16_t serverPort = 0;
 bool otaEnabled = false;
 uint32_t lastCheckAt = 0;
+bool otaLedState = false;
+
+void setOtaLed(bool on) {
+  boardIo.setRgb(on ? 0x00C000 : 0x000000);
+}
+
+void blinkOtaLed(uint32_t periodMs) {
+  otaLedState = !otaLedState;
+  setOtaLed(otaLedState);
+  vTaskDelay(pdMS_TO_TICKS(periodMs));
+}
 
 struct OtaManifest {
   String version;
@@ -70,6 +82,7 @@ bool parseManifest(const String &body, OtaManifest &manifest) {
 }
 
 bool performUpdate(const OtaManifest &manifest) {
+  setOtaLed(true);
   HTTPClient http;
   const String url = "http://" + serverHost + ":" + String(serverPort) +
                      manifest.path;
@@ -96,6 +109,7 @@ bool performUpdate(const OtaManifest &manifest) {
   uint8_t buffer[2048];
   size_t remaining = manifest.size;
   while (remaining > 0) {
+    blinkOtaLed(25);
     const size_t wanted = min(remaining, sizeof(buffer));
     const size_t received = stream->readBytes(buffer, wanted);
     if (received == 0) {
@@ -127,10 +141,12 @@ bool performUpdate(const OtaManifest &manifest) {
     http.end();
     return false;
   }
+  blinkOtaLed(60);
   if (!Update.end(true)) {
     Serial.printf("OTA: finalization failed: %s\n",
                   Update.errorString());
     http.end();
+    setOtaLed(true);
     return false;
   }
 
@@ -184,7 +200,9 @@ void otaTask(void *) {
     }
     Serial.printf("OTA: updating %s -> %s\n",
                   DOORCAM_FIRMWARE_VERSION, manifest.version.c_str());
-    performUpdate(manifest);
+    if (!performUpdate(manifest)) {
+      setOtaLed(false);
+    }
   }
 }
 
