@@ -106,6 +106,7 @@ int motionSensitivity = DOORCAM_MOTION_SENSITIVITY;
 uint32_t motionTimeoutMs = DOORCAM_MOTION_TIMEOUT_MS;
 int globalLightRejectionPercent = DOORCAM_GLOBAL_LIGHT_REJECTION_PERCENT;
 bool displayFitMode = false;
+bool cameraRotation180 = true;
 bool remoteLogging = false;
 bool sdLogging = true;
 char cameraModel[8] = {};
@@ -204,8 +205,8 @@ bool initializeCamera() {
   sensor->set_wpc(sensor, 1);
   sensor->set_raw_gma(sensor, 1);
   sensor->set_lenc(sensor, 1);
-  sensor->set_hmirror(sensor, 0);
-  sensor->set_vflip(sensor, 0);
+  sensor->set_hmirror(sensor, cameraRotation180 ? 1 : 0);
+  sensor->set_vflip(sensor, cameraRotation180 ? 1 : 0);
   sensor->set_dcw(sensor, 1);
 
   Serial.printf("Camera initialized: %s (PID 0x%04x, requested %s)\n",
@@ -253,6 +254,8 @@ void loadSdConfiguration() {
                  globalLightRejectionPercent);
     config.printf("# Preview framing: crop preserves aspect ratio; fit letterboxes.\n");
     config.printf("display_mode=%s\n", displayFitMode ? "fit" : "crop");
+    config.printf("# Camera orientation: 0 or 180 degrees.\n");
+    config.printf("camera_rotation=%d\n", cameraRotation180 ? 180 : 0);
     config.printf("# Camera module: auto, gc2145, or ov2640.\n");
     config.printf("camera_model=%s\n", cameraModel);
     config.printf("# Upload periodic remote diagnostics to the Pi.\n");
@@ -282,6 +285,7 @@ void loadSdConfiguration() {
   bool timeoutFound = false;
   bool lightRejectionFound = false;
   bool displayModeFound = false;
+  bool cameraRotationFound = false;
   bool cameraModelFound = false;
   bool remoteLoggingFound = false;
   bool sdLoggingFound = false;
@@ -365,6 +369,15 @@ void loadSdConfiguration() {
             Serial.printf("WARN: invalid camera_model '%s'; using %s\n",
                           value, cameraModel);
           }
+        } else if (strcmp(line, "camera_rotation") == 0) {
+          const long rotation = strtol(value, nullptr, 10);
+          if (rotation == 0 || rotation == 180) {
+            cameraRotation180 = rotation == 180;
+            cameraRotationFound = true;
+          } else {
+            Serial.printf("WARN: invalid camera_rotation '%s'; using %d\n",
+                          value, cameraRotation180 ? 180 : 0);
+          }
         } else if (strcmp(line, "remote_logging") == 0) {
           remoteLogging = strtol(value, nullptr, 10) != 0;
           remoteLoggingFound = true;
@@ -425,6 +438,16 @@ void loadSdConfiguration() {
     } else {
       Serial.println("WARN: could not add display_mode to config file");
     }
+    if (!cameraRotationFound) {
+      File configUpdate = SD.open(configPath, FILE_APPEND);
+      if (configUpdate) {
+        configUpdate.printf("# Camera orientation: 0 or 180 degrees.\n");
+        configUpdate.printf("camera_rotation=%d\n",
+                            cameraRotation180 ? 180 : 0);
+        configUpdate.close();
+        Serial.println("Added camera_rotation to /doorcam/config.txt");
+      }
+    }
   }
   if (!cameraModelFound) {
     File configUpdate = SD.open(configPath, FILE_APPEND);
@@ -464,6 +487,7 @@ void loadSdConfiguration() {
   Serial.printf("Global light rejection: %d%%\n",
                 globalLightRejectionPercent);
   Serial.printf("Display mode: %s\n", displayFitMode ? "fit" : "crop");
+  Serial.printf("Camera rotation: %d\n", cameraRotation180 ? 180 : 0);
   Serial.printf("Camera model request: %s\n", cameraModel);
   Serial.printf("Remote logging: %s\n", remoteLogging ? "enabled" : "disabled");
   Serial.printf("SD logging: %s\n", sdLogging ? "enabled" : "disabled");
