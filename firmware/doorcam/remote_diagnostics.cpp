@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <SD.h>
 #include <WiFi.h>
+#include "ota_updater.h"
 
 #if __has_include("app_config.h")
 #include "app_config.h"
@@ -205,6 +206,9 @@ void flushSdLogs() {
 void diagnosticsTask(void *) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
+    if (isOtaInProgress()) {
+      continue;
+    }
     if (WiFi.status() != WL_CONNECTED || recordingActive == nullptr) {
       if (recordingActive != nullptr && !*recordingActive &&
           millis() - lastSdWriteAt >= DOORCAM_SD_LOG_INTERVAL_MS) {

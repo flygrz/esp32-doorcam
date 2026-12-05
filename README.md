@@ -188,6 +188,11 @@ after startup and the A/B layout provides rollback recovery. OTA currently uses
 authenticated plain HTTP on the trusted LAN. Use HTTPS with a pinned CA/server
 certificate before exposing the update path beyond that network.
 
+Emergency SD fallback: after fallback-capable firmware has been installed, place
+a raw `firmware.bin` in the SD card root and reboot. The ESP applies it before
+network OTA, then renames it to `/firmware.applied.bin`. This does not work on
+older firmware that predates the fallback support.
+
 During an OTA download, the onboard RGB LED blinks green. It switches off on
 failure and remains solid green briefly immediately before the successful
 restart.

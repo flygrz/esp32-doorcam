@@ -4,6 +4,7 @@
 #include <SD.h>
 #include <WiFi.h>
 #include <mbedtls/sha256.h>
+#include "ota_updater.h"
 
 namespace {
 
@@ -146,7 +147,8 @@ bool uploadEventMarker(const String &markerPath) {
 void uploadTask(void *) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
-    if (!uploadEnabled || recordingActive == nullptr || *recordingActive ||
+    if (!uploadEnabled || isOtaInProgress() ||
+        recordingActive == nullptr || *recordingActive ||
         millis() < nextAttemptAt) {
       continue;
     }

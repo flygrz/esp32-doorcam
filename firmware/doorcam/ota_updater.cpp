@@ -6,7 +6,9 @@
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 #include <mbedtls/sha256.h>
+#include <SD.h>
 #include "elecrow_aw9523.h"
+#include "remote_diagnostics.h"
 
 #if __has_include("app_config.h")
 #include "app_config.h"
@@ -93,9 +95,13 @@ bool performUpdate(const OtaManifest &manifest) {
   const String url = "http://" + serverHost + ":" + String(serverPort) +
                      manifest.path;
   if (!http.begin(url)) {
+    Serial.println("OTA: HTTP begin failed");
+    remoteDiagnostic("ERROR", "OTA HTTP begin failed");
     otaInProgress = false;
     return false;
   }
+  http.setConnectTimeout(5000);
+  http.setTimeout(15000);
   http.addHeader("Authorization", "Bearer " + serverToken);
   const int status = http.GET();
   const int length = http.getSize();
@@ -104,6 +110,10 @@ bool performUpdate(const OtaManifest &manifest) {
       !Update.begin(manifest.size)) {
     Serial.printf("OTA: binary request failed/status %d/size %d\n", status,
                   length);
+    remoteDiagnostic(
+        "ERROR",
+        ("OTA binary request status " + String(status) + " size " + String(length))
+          .c_str());
     http.end();
     Update.abort();
     otaInProgress = false;
@@ -121,6 +131,13 @@ bool performUpdate(const OtaManifest &manifest) {
     const size_t wanted = min(remaining, sizeof(buffer));
     const size_t received = stream->readBytes(buffer, wanted);
     if (received == 0) {
+      Serial.printf("OTA: stream ended with %u bytes remaining\n",
+                    static_cast<unsigned int>(remaining));
+      remoteDiagnostic(
+          "ERROR",
+          ("OTA stream ended with " +
+           String(static_cast<unsigned int>(remaining)) + " bytes remaining")
+            .c_str());
       mbedtls_sha256_free(&sha256);
       Update.abort();
       http.end();
@@ -129,6 +146,13 @@ bool performUpdate(const OtaManifest &manifest) {
     }
     if (Update.write(buffer, received) != received ||
         mbedtls_sha256_update(&sha256, buffer, received) != 0) {
+      Serial.printf("OTA: flash write failed with %u bytes remaining\n",
+                    static_cast<unsigned int>(remaining));
+      remoteDiagnostic(
+          "ERROR",
+          ("OTA flash write failed with " +
+           String(static_cast<unsigned int>(remaining)) + " bytes remaining")
+            .c_str());
       mbedtls_sha256_free(&sha256);
       Update.abort();
       http.end();
@@ -136,6 +160,13 @@ bool performUpdate(const OtaManifest &manifest) {
       return false;
     }
     remaining -= received;
+    if ((remaining & 0x1FFFF) == 0) {
+      Serial.printf("OTA: %u bytes remaining\n",
+                    static_cast<unsigned int>(remaining));
+      remoteDiagnostic("INFO", ("OTA bytes remaining " +
+                                String(static_cast<unsigned int>(remaining)))
+                                 .c_str());
+    }
   }
 
   uint8_t digest[32];
@@ -146,7 +177,8 @@ bool performUpdate(const OtaManifest &manifest) {
     snprintf(digestHex + i * 2, 3, "%02x", digest[i]);
   }
   if (manifest.sha256 != digestHex) {
-    Serial.println("OTA: SHA-256 mismatch");
+    Serial.printf("OTA: SHA-256 mismatch expected %s got %s\n",
+                  manifest.sha256.c_str(), digestHex);
     Update.abort();
     http.end();
     otaInProgress = false;
@@ -156,6 +188,9 @@ bool performUpdate(const OtaManifest &manifest) {
   if (!Update.end(true)) {
     Serial.printf("OTA: finalization failed: %s\n",
                   Update.errorString());
+    remoteDiagnostic(
+        "ERROR", (String("OTA finalization failed: ") + Update.errorString())
+                     .c_str());
     http.end();
     setOtaLed(false);
     otaInProgress = false;
@@ -170,9 +205,77 @@ bool performUpdate(const OtaManifest &manifest) {
   return true;
 }
 
+bool applySdFirmware() {
+  constexpr char firmwarePath[] = "/firmware.bin";
+  if (!SD.exists(firmwarePath)) {
+    return false;
+  }
+
+  File firmware = SD.open(firmwarePath, FILE_READ);
+  if (!firmware || firmware.size() <= 0) {
+    firmware.close();
+    return false;
+  }
+  const size_t firmwareSize = firmware.size();
+  otaInProgress = true;
+  if (!Update.begin(firmwareSize)) {
+    Serial.printf("OTA SD: begin failed: %s\n", Update.errorString());
+    remoteDiagnostic(
+        "ERROR",
+        (String("OTA SD begin failed: ") + Update.errorString()).c_str());
+    firmware.close();
+    otaInProgress = false;
+    return false;
+  }
+
+  setOtaLed(true);
+  uint8_t buffer[2048];
+  mbedtls_sha256_context sha256;
+  mbedtls_sha256_init(&sha256);
+  mbedtls_sha256_starts(&sha256, 0);
+  while (firmware.available()) {
+    blinkOtaLed(25);
+    const size_t bytes = firmware.read(buffer, sizeof(buffer));
+    if (bytes == 0 || Update.write(buffer, bytes) != bytes ||
+        mbedtls_sha256_update(&sha256, buffer, bytes) != 0) {
+      remoteDiagnostic("ERROR", "OTA SD read or flash write failed");
+      mbedtls_sha256_free(&sha256);
+      firmware.close();
+      Update.abort();
+      otaInProgress = false;
+      setOtaLed(false);
+      return false;
+    }
+  }
+  mbedtls_sha256_free(&sha256);
+  firmware.close();
+  if (!Update.end(true)) {
+    Serial.printf("OTA SD: finalization failed: %s\n",
+                  Update.errorString());
+    remoteDiagnostic(
+        "ERROR",
+        (String("OTA SD finalization failed: ") + Update.errorString()).c_str());
+    otaInProgress = false;
+    setOtaLed(false);
+    return false;
+  }
+  constexpr char appliedPath[] = "/firmware.applied.bin";
+  if (SD.exists(appliedPath)) {
+    SD.remove(appliedPath);
+  }
+  SD.rename(firmwarePath, appliedPath);
+  Serial.println("OTA SD: firmware installed; restarting");
+  delay(1000);
+  ESP.restart();
+  return true;
+}
+
 void otaTask(void *) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
+    if (recordingActive != nullptr && !*recordingActive && applySdFirmware()) {
+      return;
+    }
     if (!otaEnabled || recordingActive == nullptr || *recordingActive ||
         WiFi.status() != WL_CONNECTED ||
         (lastCheckAt != 0 &&
@@ -229,10 +332,6 @@ void startOtaUpdater(bool *isRecording, bool enabled, const char *ssid,
                      const char *token) {
   recordingActive = reinterpret_cast<bool volatile *>(isRecording);
   otaEnabled = enabled && host[0] != '\0' && token[0] != '\0';
-  if (!otaEnabled) {
-    Serial.println("OTA updater disabled");
-    return;
-  }
   serverHost = host;
   serverPort = port;
   serverToken = token;
@@ -248,6 +347,10 @@ void startOtaUpdater(bool *isRecording, bool enabled, const char *ssid,
     }
   }
   xTaskCreatePinnedToCore(otaTask, "ota", 16384, nullptr, 1, nullptr, 1);
-  Serial.printf("OTA updater enabled on %s:%u; current version %s\n",
-                host, port, DOORCAM_FIRMWARE_VERSION);
+  if (otaEnabled) {
+    Serial.printf("OTA updater enabled on %s:%u; current version %s\n",
+                  host, port, DOORCAM_FIRMWARE_VERSION);
+  } else {
+    Serial.println("Network OTA updater disabled; SD fallback remains enabled");
+  }
 }
