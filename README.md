@@ -147,10 +147,27 @@ python3 tools/prepare_ota.py .pio/build/doorcam/firmware.bin 0.2.0 \
 ```
 
 Copy `manifest.txt` and `firmware.bin` into the Pi directory configured for
-`--firmware-dir` (currently `/var/lib/esp32-doorcam/firmware`). The ESP checks at
-boot and every six hours, but only while no recording is active. It uses the
-same private bearer token as event uploads, verifies the configured size and
-SHA-256, writes to the inactive app slot, and restarts.
+`--firmware-dir` (currently `/var/lib/esp32-doorcam/firmware`).
+
+OTA timing:
+
+1. The OTA task starts during boot.
+2. It waits until Wi-Fi is connected and no recording is active.
+3. About one second after those conditions are first met, it requests the
+   manifest. Thus a reset triggers an immediate check as soon as networking is
+   ready; it does not request before Wi-Fi.
+4. After that check, the next periodic check is scheduled for six hours later.
+5. If a check is due while recording, it is deferred until recording has
+   stopped.
+6. Once a download has begun, the transfer is allowed to finish; it is not
+   cancelled by a motion event that starts afterward.
+
+The manifest is authoritative: if its version differs from the version built
+into the ESP, the ESP downloads that image. Keep version values deliberately
+ordered and do not publish an older image unless a rollback is intended.
+
+The ESP uses the same private bearer token as event uploads, verifies the
+configured byte size and SHA-256, writes to the inactive app slot, and restarts.
 
 The first OTA-capable image must be installed once over USB. Subsequent images
 use OTA. Failed writes are aborted; the ESP marks a newly booted image valid
