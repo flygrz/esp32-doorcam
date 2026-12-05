@@ -114,8 +114,6 @@ uint32_t lastMotionAt = 0;
 uint32_t lastDisplayActivityAt = 0;
 uint32_t lastFrameAt = 0;
 uint32_t lastCameraRetryAt = 0;
-uint32_t lastCameraLedToggleAt = 0;
-bool cameraLedOn = false;
 uint32_t eventNumber = 0;
 bool touching = false;
 char audioPath[64] = {};
@@ -868,6 +866,8 @@ void processFrame() {
 
 }  // namespace
 
+void cameraIndicatorTask(void *parameter);
+
 void setup() {
   Serial.begin(115200);
   Serial.println();
@@ -928,6 +928,8 @@ void setup() {
                          &displayOn, &cameraReady, &sdReady,
                          &motionBaselineReady, &lastChangedPixels,
                          &lastFrameAt);
+  xTaskCreatePinnedToCore(cameraIndicatorTask, "camera_led", 4096,
+                          nullptr, 1, nullptr, 1);
   remoteDiagnostic("INFO", "doorcam boot complete");
   Serial.println("Display starts off; touch or motion will enable it");
 }
@@ -936,20 +938,10 @@ void loop() {
   processTouch();
 
   const uint32_t now = millis();
-  if (!cameraReady && !isOtaInProgress() &&
-      now - lastCameraLedToggleAt >= 500) {
-    lastCameraLedToggleAt = now;
-    cameraLedOn = !cameraLedOn;
-    boardIo.setRgb(cameraLedOn ? 0xFF8000 : 0x000000);
-  }
   if (!cameraReady && now - lastCameraRetryAt >= 5000) {
     lastCameraRetryAt = now;
     cameraReady = initializeCamera();
     if (cameraReady) {
-      if (!isOtaInProgress()) {
-        boardIo.setRgb(0x000000);
-      }
-      cameraLedOn = false;
       remoteDiagnostic("INFO", "camera recovered by retry");
     }
   }
@@ -959,4 +951,27 @@ void loop() {
   }
 
   delay(5);
+}
+
+void cameraIndicatorTask(void *) {
+  bool orangeOn = false;
+  bool hadCameraError = false;
+  for (;;) {
+    if (!cameraReady && !isOtaInProgress()) {
+      if (!hadCameraError) {
+        Serial.println("LED: camera error orange blink started");
+        remoteDiagnostic("WARN", "camera error LED orange blink started");
+        hadCameraError = true;
+      }
+      orangeOn = !orangeOn;
+      boardIo.setRgb(orangeOn ? 0xFF8000 : 0x000000);
+    } else if (hadCameraError && !isOtaInProgress()) {
+      boardIo.setRgb(0x000000);
+      orangeOn = false;
+      hadCameraError = false;
+      Serial.println("LED: camera error orange blink stopped");
+      remoteDiagnostic("INFO", "camera recovered; error LED stopped");
+    }
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
 }
