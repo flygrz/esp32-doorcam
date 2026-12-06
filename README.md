@@ -72,6 +72,13 @@ The manufacturer currently specifies ESP32 Arduino core 3.2.0 for this board.
 Do not assume the camera connector or example pin map is compatible with every
 other ESP32-S3 camera board.
 
+To mount the module on a door's peephole following 3D printable parts can be used:
+
+- https://makerworld.com/de/models/3753266-peephole-camera-case-for-mounting-on-door
+- https://makerworld.com/de/models/3751885-peephole-replacement-with-camera-sensor-support
+
+It is recommended to either connect a camera module with at least 75mm flex cable or use an extension.
+
 ## Requirements
 
 1. Detect motion or an approaching person.
